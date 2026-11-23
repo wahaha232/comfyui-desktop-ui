@@ -6,14 +6,14 @@
 
 ## 目前狀態
 
-- 目前階段：批次執行中（S2.1 ✅、S4 ✅、S3 ✅，下一步 S5-1）
-- 最後更新：2026-11-23 19:45
-- 最後一次 commit：S3（見 git log）
+- 目前階段：批次執行中（S2.1 ✅、S4 ✅、S3 ✅、S5-1 ✅，下一步 S5-2）
+- 最後更新：2026-11-23 20:12
+- 最後一次 commit：S5-1（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 執行 docs/S5_提示詞.md 的 S5-1 text 區塊
-2. 之後依序 S5-2～S5-5
+1. 執行 docs/S5_提示詞.md 的 S5-2 text 區塊（佇列面板＋Preset）
+2. 之後依序 S5-3～S5-5
 3. 每步結束更新 PROGRESS.md 與 docs/reports/批次執行報告_20261123.md 並 commit＋push
 
 ## 批次執行（開始 2026-11-23 18:00）
@@ -23,13 +23,13 @@
 | S2.1 | ✅ 18:00～18:12 |
 | S4 | ✅ 18:14～18:36 |
 | S3 | ✅ 18:37～19:45 |
-| S5-1 | ⬜ |
+| S5-1 | ✅ 19:47～20:12 |
 | S5-2 | ⬜ |
 | S5-3 | ⬜ |
 | S5-4 | ⬜ |
 | S5-5 | ⬜ |
 
-- 下一個：S5-1（docs\S5_提示詞.md）
+- 下一個：S5-2（docs\S5_提示詞.md）
 
 ## 階段進度
 
@@ -41,7 +41,7 @@
 | S2 文生圖 / 圖生圖 / 成人模式 | ✅ 完成 2026-11-23（S2.1 修正完成） | 程式＋實機驗收全部通過（A1～A3、B1～B5、C1～C7、D1～D2）；S2.1：TEMP 指到 G:、adult 經圖生圖保留、關窗確認＋中斷、太早中斷有效；23 項自動驗收＋中斷隔離回歸全 PASS |
 | S3 換臉（FaceFusion） | ✅ 完成 2026-11-23 | 圖片／影片換臉分頁＋facefusion_runner；15 項自動驗收全 PASS（多臉指定編號 1 只換第二張、影片 4 秒成品有 flac 音軌、取消後無殘留程序、adult 圖被拒絕、GPU 71～96%）；程式內播放與實際 Telegram 由使用者確認 |
 | S4 反推 | ✅ 完成 2026-11-23 | WD14 Tagger 分頁＋run_text；10 項自動驗收全 PASS（首次 5.3 秒、第二次 0.21 秒；門檻 0.9 標籤 36→3；排除標籤有效；送到文生圖生成後反推有 25 個共同標籤） |
-| S5 P1 功能 | ⬜ 未開始 | |
+| S5 P1 功能 | 🟡 進行中（S5-1 ✅） | 歷史分頁完成：130 張掃描 5 秒（背景執行緒）、縮圖快取、分頁 100、篩選、還原參數、資源回收筒刪除、拖入無 sidecar 的 PNG 可讀內嵌 prompt |
 
 狀態：⬜ 未開始、🟡 進行中、✅ 完成、⛔ 卡住
 
@@ -75,6 +75,9 @@
 - S3 實測 GPU（--execution-providers cuda）：nvidia-smi utilization 71%／87%／96%，記憶體約 5.6 GB（`test_gpu.mp4` 產生時）
 - S3 輸出：`output\faceswap\` 底下 `faceswap_img_00001_.png`、`faceswap_vid_00001_.mp4`，旁邊同名 .json；單幀預覽在 `output\faceswap\preview\`
 - S3 測試素材：`G:\ComfyUI\_temp\s3media\`（從 FaceFusion 的 `.github\preview.png` 裁出真實臉 s3_src/s3_src2/s3_tgt1/s3_tgt2，另有 4 秒與 30 秒測試影片）；驗收腳本 `G:\ComfyUI\_temp\s3_runner_test.py`、`s3_runner_test2.py`、`s3_ui_test.py`（15 項全 PASS）
+- S5-1 歷史分頁：`ui\tab_history.py`；掃描 config.output_dir（含子夾）圖片＋同名 .json 在 QThread；縮圖快取 `output_dir\.thumbs\<md5路徑>_<mtime>.png`（144px）；每次載入 100 張、捲到底或捲軸範圍變動自動補；篩選來源（文生圖/圖生圖/換臉/其他）＋日期＋成人；詳情顯示 sidecar 與參數；還原用 `GenerateTab._apply_state`（含模型/種子/尺寸/取樣器），成人圖不顯示「送到換臉」
+- S5-1 刪除走 shell32 SHFileOperationW（FO_DELETE＋FOF_ALLOWUNDO，資源回收筒），.json 一起刪；無 .json 的 PNG 用 QImageReader.text("prompt") 解析 KSampler/CheckpointLoaderSimple/EmptyLatentImage/CLIPTextEncode 還原參數
+- S5-1 實測（`G:\ComfyUI\_temp\s5_1_test.py` 16 項全 PASS）：130 張（含 10 張 45 天前）掃描＋縮圖 5.09 秒（背景）；預設近一個月 120 張；文生圖/圖生圖/換臉各 40；只看一般 108、只看成人 12；近 3 天 120；還原 seed=1111 生成後 framemd5 相同；刪除後回收筒 4→6；拖入無 sidecar PNG 解析出 seed 4321/positive 1girl
 - S4 WD14Tagger|pysssss 實測欄位：image（IMAGE，必填）、model（下拉，預設 `wd-v1-4-moat-tagger-v2`，共 11 個 v3/v2 模型）、threshold（FLOAT 預設 0.35，0～1 步 0.05）、character_threshold（0.85）、replace_underscore（false）、trailing_comma（false）、exclude_tags（STRING 空字串）；`output`=["STRING"]、`output_node`=true
 - S4 /history 的 WD14 文字在 `outputs["2"]["tags"][0]`（範例：`1girl, solo, long_hair, ...`）；`WorkflowRunner.run_text(name, values)` 取這裡的文字
 - S4 標籤模型位置：`G:\ComfyUI\ComfyUI\custom_nodes\ComfyUI-WD14-Tagger\models\wd-v1-4-moat-tagger-v2.onnx`（326,197,340 bytes），同資料夾另有 `selected_tags.csv`（253,906 bytes，另複製一份 `wd-v1-4-moat-tagger-v2.csv`）；都在 G: 底下
@@ -102,6 +105,7 @@
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
 
+- 2026-11-23 19:47～20:12 S5-1 歷史分頁完成：新增 `ui\tab_history.py`（背景掃描＋縮圖快取＋100 張分頁＋來源/日期/成人篩選＋詳情＋還原參數＋送到圖生圖/換臉/反推＋資源回收筒刪除＋拖入 PNG 讀內嵌 prompt），main_window 換掉歷史空白頁並接 Signal；16 項自動驗收全 PASS
 - 2026-11-23 18:37～19:45 S3 換臉完成：新增 `core\facefusion_runner.py`（swap／cancel／preview_frame／probe／strip_audio，解析 tqdm 進度）、`core\sidecar.py`、`ui\tab_faceswap_image.py`、`ui\tab_faceswap_video.py`；`ui\widgets.py` 加 SafeImageDropBox／VideoDropBox；main_window 接上「送到換臉」→ 目標圖、關窗一併處理換臉 worker；臉部編號 -1→many、N→reference+N（實測 2 臉只換第 2 張）；影片 4 秒成品有 flac 音軌、可取消且無殘留程序；adult 圖拖入被拒；GPU 71～96%
 - 2026-11-23 18:14～18:36 S4 反推完成：新增 `workflows\tagger_wd14.json`＋map、`core\workflow_runner._build/run_text/_first_text`、`ui\tab_tagger.py`（拖放、模型、門檻、角色門檻、排除標籤、複製、送到文生圖（覆蓋/附加選單）、送到圖生圖）、main_window 接上反推 Signal、圖生圖「反推目前輸入圖」；WD14 模型兩次自動下載 300 秒逾時，用 curl 續傳＋手動放 selected_tags.csv 後成功（模型在 G:\ComfyUI\ComfyUI\custom_nodes\ComfyUI-WD14-Tagger\models，326,197,340 bytes）；驗收腳本 `G:\ComfyUI\_temp\s4_test.py` 10 項全 PASS
 - 2026-11-23 18:00～18:12 S2.1 修正完成：①`_env()` 直接指定 TEMP/TMP/HF_HOME/PIP_CACHE_DIR＋建資料夾（重啟後實讀 PID 42736 三項都是 G:）②圖生圖 adult = 開關 OR 輸入 sidecar，sidecar 加 source_image/source_adult（實測 A adult=true → 關成人 → B adult=true、換臉按鈕隱藏）③closeEvent 確認＋interrupt＋最多等 10 秒（offscreen 實測確認視窗、worker 停止、佇列無殘留、無新圖）④interrupt() 沒有 prompt_id 時記待取消、拿到後刪佇列並以「已取消」結束，_interrupting 會重設（0.2 秒中斷實測有效、按鈕恢復、無出圖）；中斷隔離回歸（另一 client 任務照常出圖）PASS

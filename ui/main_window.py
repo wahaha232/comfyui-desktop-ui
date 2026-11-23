@@ -19,8 +19,8 @@ from core.comfy_process import ComfyProcess
 from core.settings import Settings
 from ui.tab_faceswap_image import FaceSwapImageTab
 from ui.tab_faceswap_video import FaceSwapVideoTab
+from ui.tab_history import HistoryTab
 from ui.tab_img2img import Img2ImgTab
-from ui.tab_placeholder import PlaceholderTab
 from ui.tab_settings import SettingsTab
 from ui.tab_tagger import TaggerTab
 from ui.tab_txt2img import Txt2ImgTab
@@ -123,7 +123,7 @@ class MainWindow(QMainWindow):
         self.face_image_tab = FaceSwapImageTab(self.settings)
         self.face_video_tab = FaceSwapVideoTab(self.settings)
         self.caption_tab = TaggerTab(lambda: self.client, workflows, self.settings)
-        self.history_tab = PlaceholderTab("歷史")
+        self.history_tab = HistoryTab(self.settings)
         self.settings_tab = SettingsTab(self.settings, self.base_dir)
         self.tabs.addTab(self.txt2img_tab, qta.icon("mdi6.image"), "文生圖")
         self.tabs.addTab(self.img2img_tab, qta.icon("mdi6.image"), "圖生圖")
@@ -145,6 +145,11 @@ class MainWindow(QMainWindow):
         self.face_image_tab.message.connect(self._on_message)
         self.face_image_tab.send_to_img2img.connect(self._send_to_img2img)
         self.face_video_tab.message.connect(self._on_message)
+        self.history_tab.message.connect(self._on_message)
+        self.history_tab.send_to_img2img.connect(self._send_to_img2img)
+        self.history_tab.send_to_face.connect(self._send_to_face)
+        self.history_tab.send_to_caption.connect(self._caption_from_result)
+        self.history_tab.restore_requested.connect(self._restore_history)
         self.caption_tab.message.connect(self._on_message)
         self.caption_tab.send_to_txt2img.connect(self._caption_to_txt2img)
         self.caption_tab.send_to_img2img.connect(self._caption_to_img2img)
@@ -163,6 +168,16 @@ class MainWindow(QMainWindow):
         self.face_image_tab.set_target_image(path)
         self._select_tab(self.face_image_tab)
         self._on_message("已把圖片送到換臉（目標圖）")
+
+    def _restore_history(self, kind, values, path):
+        tab = self.img2img_tab if kind == "img2img" else self.txt2img_tab
+        input_image = str(values.get("input_image") or "")
+        if kind == "img2img" and input_image and Path(input_image).exists():
+            tab.set_input_image(input_image)
+        tab._apply_state(values)
+        tab._apply_pending_model()
+        self._select_tab(tab)
+        self._on_message("已還原參數")
 
     def _caption_from_result(self, path):
         self._select_tab(self.caption_tab)
