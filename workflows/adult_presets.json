@@ -1,0 +1,5 @@
+{
+  "positive_suffix": ", nsfw, explicit, nude, detailed skin, uncensored",
+  "negative_suffix": "",
+  "note": "bot.py 只有 DEFAULTS.adult_suffix（正向）；沒有成人專用的反向後綴，negative_suffix 留空。"
+}

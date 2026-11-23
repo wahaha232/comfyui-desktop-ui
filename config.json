@@ -1,0 +1,11 @@
+{
+  "comfy_url": "http://127.0.0.1:8188",
+  "comfy_root": "G:\\ComfyUI",
+  "comfy_start_bat": "G:\\ComfyUI\\run_nvidia_gpu.bat",
+  "facefusion_ps1": "G:\\FaceResearch\\run-facefusion.ps1",
+  "ffmpeg": "G:\\FaceResearch\\bin\\ffmpeg\\bin\\ffmpeg.exe",
+  "output_dir": "G:\\ComfyUI\\desktop_ui\\output",
+  "exclude_models": ["v2-1_768-ema-pruned.ckpt"],
+  "adult_mode": false,
+  "adult_models": ["erosmixSFWNSFW*", "bigASP*", "NSFW_*", "POV_*"]
+}

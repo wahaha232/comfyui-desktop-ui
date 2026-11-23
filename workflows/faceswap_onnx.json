@@ -1,0 +1,29 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": ""
+    }
+  },
+  "2": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": ""
+    }
+  },
+  "3": {
+    "class_type": "FaceSwapONNX",
+    "inputs": {
+      "target": ["1", 0],
+      "source": ["2", 0],
+      "blend": 0.85
+    }
+  },
+  "4": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "filename_prefix": "desktop_ui_faceswap",
+      "images": ["3", 0]
+    }
+  }
+}

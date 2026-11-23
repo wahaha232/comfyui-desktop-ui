@@ -1,0 +1,16 @@
+{
+  "fields": {
+    "positive": "3.inputs.text",
+    "negative": "4.inputs.text",
+    "seed": "6.inputs.seed",
+    "steps": "6.inputs.steps",
+    "cfg": "6.inputs.cfg",
+    "sampler_name": "6.inputs.sampler_name",
+    "scheduler": "6.inputs.scheduler",
+    "denoise": "6.inputs.denoise",
+    "width": "5.inputs.width",
+    "height": "5.inputs.height",
+    "ckpt": "1.inputs.ckpt_name"
+  },
+  "output_node": "8"
+}

@@ -1,0 +1,8 @@
+{
+  "fields": {
+    "target_image": "1.inputs.image",
+    "source_face": "2.inputs.image",
+    "blend": "3.inputs.blend"
+  },
+  "output_node": "4"
+}

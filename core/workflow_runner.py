@@ -1,0 +1,68 @@
+import json
+import random
+from copy import deepcopy
+from pathlib import Path
+
+
+class WorkflowRunner:
+    def __init__(self, client, workflows_dir):
+        self.client = client
+        self.workflows_dir = Path(workflows_dir)
+
+    @staticmethod
+    def _load(path):
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _assign(graph, dotted, value):
+        node_id, section, field = dotted.split(".", 2)
+        graph[node_id][section][field] = value
+
+    @staticmethod
+    def _read(graph, dotted):
+        node_id, section, field = dotted.split(".", 2)
+        return graph[node_id][section][field]
+
+    def run(self, name, values, adult_mode=False, on_progress=None, on_preview=None):
+        graph = deepcopy(self._load(self.workflows_dir / f"{name}.json"))
+        mapping = self._load(self.workflows_dir / f"{name}.map.json")
+        fields = mapping.get("fields") or {}
+        vals = dict(values or {})
+
+        for key in ("input_image", "source_face", "target_image"):
+            if vals.get(key):
+                vals[key] = self.client.upload_image(vals[key])
+
+        seed_field = fields.get("seed")
+        if seed_field:
+            try:
+                seed = int(vals.get("seed", -1))
+            except (TypeError, ValueError):
+                seed = -1
+            if seed == -1:
+                seed = random.randint(0, 2**32 - 1)
+            vals["seed"] = seed
+
+        if adult_mode:
+            presets_path = self.workflows_dir / "adult_presets.json"
+            if presets_path.exists():
+                presets = self._load(presets_path)
+                positive = presets.get("positive_suffix") or ""
+                negative = presets.get("negative_suffix") or ""
+                if positive and "positive" in fields:
+                    base = vals.get("positive")
+                    if base is None:
+                        base = self._read(graph, fields["positive"])
+                    vals["positive"] = base + positive
+                if negative and "negative" in fields:
+                    base = vals.get("negative")
+                    if base is None:
+                        base = self._read(graph, fields["negative"])
+                    vals["negative"] = base + negative
+
+        for key, dotted in fields.items():
+            if key in vals and vals[key] is not None:
+                self._assign(graph, dotted, vals[key])
+
+        prompt_id = self.client.run(graph, on_progress=on_progress, on_preview=on_preview)
+        return self.client.get_outputs(prompt_id)
