@@ -12,8 +12,9 @@
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 使用者照 docs/S1_驗收清單.md 逐項檢查（含用 Telegram Bot 實際生圖）
-2. S1 驗收通過後，開新對話執行 docs/S2_提示詞.md
+1. 執行 docs/S1.1_修正提示詞.md（公司端審查 S1 發現的 3 個問題，S2 之前先修）
+2. 使用者用 Telegram Bot 實際生一張圖，確認 bot 正常
+3. 之後開新對話執行 docs/S2_提示詞.md
 
 ## 階段進度
 
@@ -21,7 +22,7 @@
 |---|---|---|
 | E1 WD14 Tagger | ✅ 完成 2026-11-23 | 節點已載入；requirements 只有 onnxruntime（已存在），python_embeded 套件 0 變更 |
 | E2 .venv（G:\ComfyUI\desktop_ui\.venv） | ✅ 完成 2026-11-23 | Python 3.12.10（G:\Python312）；PySide6 6.12.0 |
-| S1 核心層 | ✅ 完成 2026-11-23 | workflows＋map＋core 完成；txt2img/img2img 實際出圖、interrupt 實測通過 |
+| S1 核心層 | 🟡 待 S1.1 修正 | workflows＋map＋core 完成；txt2img/img2img 實際出圖、interrupt 實測通過；公司端審查：工作流與對應表全部正確，comfy_client 有 3 個問題（見未解問題） |
 | S2 文生圖 / 圖生圖 / 成人模式 | ⬜ 未開始 | |
 | S3 換臉（FaceFusion） | ⬜ 未開始 | |
 | S4 反推 | ⬜ 未開始 | |
@@ -46,9 +47,14 @@
 
 - [E1] ComfyUI 目前是 Kilo 以背景程序啟動的（帶 G: 的 TEMP、HF_HOME 環境變數）。如果 Kilo 結束後 ComfyUI 跟著停掉，或電腦重開機，改用 `run_nvidia_gpu.bat` 啟動即可；之後 S2 的「啟動 ComfyUI」按鈕會接手。
 - [S2 注意] .venv 是 PySide6 **6.12.0**（不是原先盤點的 6.11.2）；qt-material 的相容性要在 S2 實測，不相容就用 Fusion＋深色 QPalette 備案。
+- [S1.1] WebSocket 在送出任務之後才連線：快取命中的任務會瞬間完成，收不到結束訊號，卡到 900 秒 timeout
+- [S1.1] ComfyUI 回 400 時 node_errors 被 raise_for_status 丟掉，S2 無法顯示是哪個節點出錯
+- [S1.1] 預覽影格沒檢查事件類型（只有類型 1 是預覽圖）
 - [S1] Telegram Bot 未透過 Telegram 實際傳訊生圖（Kilo 無 Telegram 用戶端）；bot 程序 48588 仍在執行，bot/ComfyUI 檔案皆未修改，需使用者在驗收清單 F 項實測。
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
+
+- 2026-11-23 公司端審查 S1（eee11d7）：3 個工作流的 map 路徑全部對得上、output_node 都是 SaveImage、list_models 邏輯正確、沒有洩漏 token；發現 comfy_client 3 個問題 → 新增 docs/S1.1_修正提示詞.md
 
 - 2026-11-23 12:22～12:27 S1：git pull；建立 workflows（3 工作流＋3 map＋adult_presets）、core（config/comfy_client/workflow_runner）、config.json、cli_test.py；txt2img 與 img2img 實際出圖、WebSocket 進度、interrupt 實測通過
 - 2026-11-23 12:00～12:11 E1E2：clone 倉庫、安裝 WD14 Tagger、重啟 ComfyUI、建立 .venv；全部 ✅，未觸發停止條件（報告：E1E2_環境準備報告_20261123.md）

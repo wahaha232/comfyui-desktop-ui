@@ -24,6 +24,7 @@ git clone https://github.com/wahaha232/comfyui-desktop-ui G:\ComfyUI\desktop_ui
 | 1 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\E1E2_環境準備提示詞.md，執行裡面 text 區塊的任務 |
 | 2 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\S1_提示詞.md，執行裡面 text 區塊的任務 |
 | — | （你照 docs/S1_驗收清單.md 檢查） |
+| 2.1 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\S1.1_修正提示詞.md，執行裡面 text 區塊的任務 |
 | 3 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\S2_提示詞.md，執行裡面 text 區塊的任務 |
 | 4 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\S4_提示詞.md，執行裡面 text 區塊的任務 |
 | 5 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\S3_提示詞.md，執行裡面 text 區塊的任務 |
@@ -39,6 +40,7 @@ git clone https://github.com/wahaha232/comfyui-desktop-ui G:\ComfyUI\desktop_ui
 | `docs/開發規格_v1.md` | 開發規格、各階段提示詞、時段規則 |
 | `docs/E1E2_環境準備提示詞.md` | 開發前環境準備（WD14 Tagger、.venv） |
 | `docs/S1_提示詞.md` | S1：核心層（工作流抽取、comfy_client、runner） |
+| `docs/S1.1_修正提示詞.md` | S1.1：comfy_client 三個問題修正（S2 之前做） |
 | `docs/S1_驗收清單.md` | S1 完成後的檢查項目 |
 | `docs/S2_提示詞.md` | S2：主視窗、文生圖、圖生圖、成人模式（qt-material 主題＋QtAwesome 圖示） |
 | `docs/S3_提示詞.md` | S3：換臉（FaceFusion，圖片和影片） |
