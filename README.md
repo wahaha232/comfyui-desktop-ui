@@ -17,17 +17,17 @@ git clone https://github.com/wahaha232/comfyui-desktop-ui G:\ComfyUI\desktop_ui
 
 ## 給 Kilo 的啟動指令（每次開一個新對話，只在離峰時段）
 
-Kilo 會自己讀提示詞檔、共用規則和 PROGRESS.md，不用複製貼上。
+每句都以「先在 G:\ComfyUI\desktop_ui 執行 git pull，」開頭（公司端會更新提示詞和 PROGRESS.md）。Kilo 會自己讀提示詞檔、共用規則和 PROGRESS.md，不用複製貼上。
 
 | 次序 | 跟 Kilo 說 |
 |---|---|
-| 1 | 讀 G:\ComfyUI\desktop_ui\docs\E1E2_環境準備提示詞.md，執行裡面 text 區塊的任務 |
-| 2 | 讀 G:\ComfyUI\desktop_ui\docs\S1_提示詞.md，執行裡面 text 區塊的任務 |
+| 1 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\E1E2_環境準備提示詞.md，執行裡面 text 區塊的任務 |
+| 2 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\S1_提示詞.md，執行裡面 text 區塊的任務 |
 | — | （你照 docs/S1_驗收清單.md 檢查） |
-| 3 | 讀 G:\ComfyUI\desktop_ui\docs\S2_提示詞.md，執行裡面 text 區塊的任務 |
-| 4 | 讀 G:\ComfyUI\desktop_ui\docs\S4_提示詞.md，執行裡面 text 區塊的任務 |
-| 5 | 讀 G:\ComfyUI\desktop_ui\docs\S3_提示詞.md，執行裡面 text 區塊的任務 |
-| 6～10 | 讀 G:\ComfyUI\desktop_ui\docs\S5_提示詞.md，只執行 S5-1 的 text 區塊任務（之後依序 S5-2～S5-5） |
+| 3 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\S2_提示詞.md，執行裡面 text 區塊的任務 |
+| 4 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\S4_提示詞.md，執行裡面 text 區塊的任務 |
+| 5 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\S3_提示詞.md，執行裡面 text 區塊的任務 |
+| 6～10 | 先 git pull，再讀 G:\ComfyUI\desktop_ui\docs\S5_提示詞.md，只執行 S5-1 的 text 區塊任務（之後依序 S5-2～S5-5） |
 
 同一階段沒做完、跨時段接續時，也是同一句話；Kilo 會從 PROGRESS.md 的「下一步」接著做。
 
