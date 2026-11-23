@@ -12,8 +12,9 @@
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 開新對話執行 docs/S3_提示詞.md（換臉 FaceFusion）
-2. 若要 S4 反推，另開對話執行 docs/S4_提示詞.md（WD14 標籤模型尚未下載，第一次會下載）
+1. 執行 docs/S2.1_修正提示詞.md（公司端審查 S2 發現 4 個問題；第 2 項跟換臉限制有關，S3 之前必做）
+2. 之後執行 docs/S4_提示詞.md（反推；WD14 標籤模型第一次會下載）
+3. 再執行 docs/S3_提示詞.md（換臉）
 
 ## 階段進度
 
@@ -22,7 +23,7 @@
 | E1 WD14 Tagger | ✅ 完成 2026-11-23 | 節點已載入；requirements 只有 onnxruntime（已存在），python_embeded 套件 0 變更 |
 | E2 .venv（G:\ComfyUI\desktop_ui\.venv） | ✅ 完成 2026-11-23 | Python 3.12.10（G:\Python312）；PySide6 6.12.0 |
 | S1 核心層 | ✅ 完成 2026-11-23（S1.1 修正完成） | workflows＋map＋core 完成；S1.1：WS 先連線＋execution_success＋5 秒 /history 保險、ComfyError 400 中文節點錯誤、預覽只收類型 1、pending 取消刪除、cli --save-preview；全部實測通過 |
-| S2 文生圖 / 圖生圖 / 成人模式 | ✅ 完成 2026-11-23 | 程式＋實機驗收全部通過（A1～A3、B1～B5、C1～C7、D1～D2）；interrupt 已隔離其他程式任務 |
+| S2 文生圖 / 圖生圖 / 成人模式 | ✅ 完成 2026-11-23（待 S2.1 修正） | 程式＋實機驗收全部通過（A1～A3、B1～B5、C1～C7、D1～D2）；interrupt 已隔離其他程式任務 |
 | S3 換臉（FaceFusion） | ⬜ 未開始 | |
 | S4 反推 | ⬜ 未開始 | |
 | S5 P1 功能 | ⬜ 未開始 | |
@@ -62,6 +63,8 @@
 - [S2 已處理] `interrupt()` 會誤中斷別人任務：已改成先查 /queue（見上），並用兩個 client 實測。
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
+
+- 2026-11-23 公司端審查 S2（bc7fab1）：interrupt 隔離、背景執行緒、錯誤訊息、成人模式過濾都正確；發現 4 個問題（TEMP 仍寫 C:、成人圖經圖生圖後標記消失可送換臉、生成中關視窗可能閃退、太早按中斷無效）→ 新增 docs/S2.1_修正提示詞.md
 
 - 2026-11-23 13:53 S2 實機驗收由使用者確認全部通過；PROGRESS 標 ✅、commit＋push
 - 2026-11-23 13:37 S2-9 狀態保留＋成人模式＋離線/無預覽＋主題實測：全 PASS；修 ui\workers.py friendly_error 把 WebSocket/ConnectionRefused 也轉成「ComfyUI 沒有回應，請按右上角啟動」；修 save_state 補存張數
