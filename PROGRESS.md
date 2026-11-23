@@ -6,14 +6,14 @@
 
 ## 目前狀態
 
-- 目前階段：S1 核心層 ✅ 完成（含 S1.1 修正，2026-11-23）
-- 最後更新：2026-11-23 13:15
-- 最後一次 commit：S1.1 修正完成（見 git log）
+- 目前階段：S2 完成 ✅（2026-11-23 實機驗收通過）
+- 最後更新：2026-11-23 13:54
+- 最後一次 commit：S2 完成（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 使用者用 Telegram Bot 實際生一張圖，確認 bot 正常
-2. 之後開新對話執行 docs/S2_提示詞.md（開頭有「先修正：中斷不能影響別人的任務」，先做那段）
+1. 開新對話執行 docs/S3_提示詞.md（換臉 FaceFusion）
+2. 若要 S4 反推，另開對話執行 docs/S4_提示詞.md（WD14 標籤模型尚未下載，第一次會下載）
 
 ## 階段進度
 
@@ -22,7 +22,7 @@
 | E1 WD14 Tagger | ✅ 完成 2026-11-23 | 節點已載入；requirements 只有 onnxruntime（已存在），python_embeded 套件 0 變更 |
 | E2 .venv（G:\ComfyUI\desktop_ui\.venv） | ✅ 完成 2026-11-23 | Python 3.12.10（G:\Python312）；PySide6 6.12.0 |
 | S1 核心層 | ✅ 完成 2026-11-23（S1.1 修正完成） | workflows＋map＋core 完成；S1.1：WS 先連線＋execution_success＋5 秒 /history 保險、ComfyError 400 中文節點錯誤、預覽只收類型 1、pending 取消刪除、cli --save-preview；全部實測通過 |
-| S2 文生圖 / 圖生圖 / 成人模式 | ⬜ 未開始 | |
+| S2 文生圖 / 圖生圖 / 成人模式 | ✅ 完成 2026-11-23 | 程式＋實機驗收全部通過（A1～A3、B1～B5、C1～C7、D1～D2）；interrupt 已隔離其他程式任務 |
 | S3 換臉（FaceFusion） | ⬜ 未開始 | |
 | S4 反推 | ⬜ 未開始 | |
 | S5 P1 功能 | ⬜ 未開始 | |
@@ -40,21 +40,43 @@
 - S1 `/models/checkpoints` 回傳 JSON 陣列；非成人模式排除 `erosmixSFWNSFW*`、`bigASP*`（及 exclude `v2-1_768-ema-pruned.ckpt`）；成人模式只排除該 ckpt
 - S1 `adult_presets.json` 只有正向後綴（bot.py 無成人專用反向後綴，`negative_suffix` 留空）
 - S1 WebSocket 進度用 `/ws?clientId=`；預覽二進位影格前 4 bytes 是大端事件類型，只有 1（PREVIEW_IMAGE）才把 `out[8:]` 交給 on_preview
-- S1.1 ComfyUI 需以 `--preview-method latent2rgb` 啟動才會送預覽影格；目前以參數啟動（PID 32608，背景常駐），`run_nvidia_gpu.bat` 未修改
+- S1.1 ComfyUI 需以 `--preview-method latent2rgb` 啟動才會送預覽影格；目前由 S2「啟動 ComfyUI」按鈕啟動（PID 21380，背景常駐），`run_nvidia_gpu.bat` 未修改
 - S1.1 WebSocket 先連線再送 /prompt；相同參數連送兩次，第二次實測 0.69 秒完成並取得圖片（快取命中）
 - S1.1 錯誤 ckpt 實測訊息：`ComfyUI 工作流錯誤：節點 1（CheckpointLoaderSimple）的 ckpt_name：值不在清單中`
 - S1.1 預覽實測 `output\_preview_last.jpg`（341x512，QImage 可開啟）；cli_test stdout 已改 UTF-8，中文正常
+- S2 已修正 interrupt()：先查 /queue，我方 prompt 在 queue_running 才 POST /interrupt、在 queue_pending 只 POST /queue delete、都不在就不動作；2026-11-23 實測（A 150 步在跑、B 排隊後中斷 B）：B 從 pending 移除且無 history，A 照常 success 出 1 張
+- S2 端到端實測（offscreen，2026-11-23 13:31）：文生圖 majicmix 8 步 512×512 出圖、8 個 progress、10 張預覽影格、同名 .json 內 adult=false；「送到圖生圖」帶入輸入框、denoise 0.55 出圖；60 步生成中按中斷→按鈕恢復、無殘留輸出
+- S2 狀態保留實測：關閉再開後 prompt/negative/steps/cfg/seed/count/模型/尺寸/成人模式/視窗高度都還原（config.local.json 只在有差異時寫入；offscreen 螢幕只有 800×600，寬度被夾到 798，實機才會是 1000）
+- S2 成人模式實測：非成人 6 個模型、成人 8 個（多 bigASP_v2、erosmixSFWNSFW_v10）；adult=true 出圖的 sidecar 為 true、縮圖選取後「送到換臉」按鈕隱藏
+- S2 離線與無預覽實測：關掉 ComfyUI 後生成→中文「ComfyUI 沒有回應，請按右上角啟動」、按鈕恢復；以不含 --preview-method 的指令啟動 ComfyUI 仍可正常出圖（預覽影格照樣有 2 張）；按 UI「啟動 ComfyUI」可恢復連線（目前 PID 21380，帶 latent2rgb）
+- S2 主題實測：設定分頁切深色/淺色 stylesheet 30728/30716 字元、切回正常，theme 存到 config.local.json
 - S1 實測輸出：`output\desktop_ui_txt2img_00001_.png`、`output\desktop_ui_img2img_00001_.png`；interrupt() 實測 running 1→0、無輸出
 
 ## 未解問題
 
 - [E1] ComfyUI 目前是 Kilo 以背景程序啟動的（帶 G: 的 TEMP、HF_HOME 環境變數）。如果 Kilo 結束後 ComfyUI 跟著停掉，或電腦重開機，改用 `run_nvidia_gpu.bat` 啟動即可；之後 S2 的「啟動 ComfyUI」按鈕會接手。
-- [S2 注意] .venv 是 PySide6 **6.12.0**（不是原先盤點的 6.11.2）；qt-material 的相容性要在 S2 實測，不相容就用 Fusion＋深色 QPalette 備案。
-- [S1] Telegram Bot 未透過 Telegram 實際傳訊生圖（Kilo 無 Telegram 用戶端）；bot 程序 48588 仍在執行，bot/ComfyUI 檔案皆未修改，需使用者在驗收清單 F 項實測。
-- [S2 已處理] 預覽需要 `--preview-method latent2rgb`：S2 提示詞的啟動指令已加上這個參數（不用 bat）；用 bat 啟動時沒有預覽，S2 要能正常生成。
-- [S2 先修正] `interrupt()` 一律先呼叫 POST /interrupt，會中斷 ComfyUI 目前正在跑的任務（可能是 Telegram Bot 的）；S2 提示詞開頭已要求改成：在 running 才 /interrupt、在 pending 只刪除。
+- [S2 已解決] qt-material 2.17 與 PySide6 6.12.0 相容（實機外觀與深/淺色切換皆正常）
+- [S2 已解決] 實機驗收 A～D 全部通過（bat 無黑窗、圖示/版面正常、拖放、成人模式、狀態保留、Telegram Bot 與中斷隔離）
+- [S1/S2 已解決] Telegram Bot 已實機生圖通過（D1/D2）
+- [S2 已處理] 預覽需要 `--preview-method latent2rgb`：S2 的啟動按鈕已帶此參數；實測用 bat 式啟動（無此參數）也能生成，只是預覽不保證。
+- [S2 已處理] `interrupt()` 會誤中斷別人任務：已改成先查 /queue（見上），並用兩個 client 實測。
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
+
+- 2026-11-23 13:53 S2 實機驗收由使用者確認全部通過；PROGRESS 標 ✅、commit＋push
+- 2026-11-23 13:37 S2-9 狀態保留＋成人模式＋離線/無預覽＋主題實測：全 PASS；修 ui\workers.py friendly_error 把 WebSocket/ConnectionRefused 也轉成「ComfyUI 沒有回應，請按右上角啟動」；修 save_state 補存張數
+- 2026-11-23 13:31 S2-8 端到端（一）：文生圖 8 步出圖＋進度＋預覽＋sidecar、送到圖生圖 denoise 0.55 出圖、60 步中斷恢復，全 PASS
+- 2026-11-23 13:30 S2-7 UI 完成：ui\generate_tab.py（共用參數/結果欄）、tab_txt2img、tab_img2img（拖放框、denoise、沿用原圖）、tab_settings（網址/output/主題/log 夾）、tab_placeholder、main_window（狀態列、7 分頁、成人模式按鈕、啟動/關閉 ComfyUI、進度列、幾何還原）、theme.py、app.py、啟動桌面版.bat；offscreen 建視窗實測：已連線、VRAM 3.1/12 GB、6 模型、45 取樣器、7 分頁 PASS
+
+- 2026-11-23 13:23 S2-5 套件：dry-run 只會裝 QtAwesome 1.4.2、qt-material 2.17、QtPy、Jinja2、MarkupSafe、packaging；實際裝完 PySide6 仍 6.12.0；offscreen 實測 dark_teal/light_teal 可套用（stylesheets 30728/30716 字元）、13 個 mdi6 圖示都存在
+- 2026-11-23 13:24 S2-6 ui\widgets.py（ImagePreview/ThumbStrip/ImageDropBox/LabeledSlider/ProgressBar）＋ui\workers.py（FunctionWorker/GenerateWorker/StatsWorker）；offscreen 實測滑桿步進、縮圖、拖放框、進度列文字、FunctionWorker、StatsWorker 抓 system_stats 全部 PASS
+
+- 2026-11-23 13:22 S2-3 core\comfy_process.py：find_pids 用 PowerShell CIM 找 CommandLine 含 ComfyUI\main.py 的 python.exe；start 用 python_embeded＋--preview-method latent2rgb、log 追加到 logs\comfyui.log、TEMP/HF_HOME 指到 G:；stop 只 taskkill 這些 PID；非破壞性實測（找到 PID 38296、start 回 already_running）PASS
+- 2026-11-23 13:22 S2-4 準備安裝 qtawesome（MIT，mdi6 圖示）、qt-material（BSD，dark_teal.xml/light_teal.xml 主題）進 .venv；原因：S2 指定用開源圖示與主題、不自寫 QSS；裝前 dry-run 確認不更動 PySide6 6.12.0
+
+- 2026-11-23 13:21 S2-2 core\settings.py：config.json＋config.local.json 遞迴合併、只把與預設不同的鍵寫回 local、get/set/get_tab/set_tab/window；暫存檔實測 PASS
+
+- 2026-11-23 13:19～13:20 S2-1「先修正：中斷」：改 core\comfy_client.py interrupt()；用 cli 直呼 ComfyClient 實測 A(150 步) 在跑＋B 排隊，中斷 B 後 B 消失、A success 出圖；測試腳本 G:\ComfyUI\_temp\s2_interrupt_test.py
 
 - 2026-11-23 公司端審查 S1.1（56c6621）：三項修正正確；發現 interrupt() 會誤中斷其他程式的任務 → 併入 S2 提示詞開頭的「先修正」；S2 啟動指令加 --preview-method latent2rgb
 

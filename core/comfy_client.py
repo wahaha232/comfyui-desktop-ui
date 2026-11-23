@@ -167,13 +167,20 @@ class ComfyClient:
 
     def interrupt(self, prompt_id=None):
         prompt_id = prompt_id or self.current_prompt_id
-        result = self._post("/interrupt")
-        if prompt_id:
-            pending = [item[1] for item in self.get_queue().get("queue_pending") or []]
-            if prompt_id in pending:
-                self._post("/queue", {"delete": [prompt_id]})
-                self._cancelled_prompts.add(prompt_id)
-        return result
+        if not prompt_id:
+            return {}
+        queue = self.get_queue()
+        running = [item[1] for item in queue.get("queue_running") or []]
+        pending = [item[1] for item in queue.get("queue_pending") or []]
+        if prompt_id in running:
+            result = self._post("/interrupt")
+            self._cancelled_prompts.add(prompt_id)
+            return result
+        if prompt_id in pending:
+            result = self._post("/queue", {"delete": [prompt_id]})
+            self._cancelled_prompts.add(prompt_id)
+            return result
+        return {}
 
     def clear_queue(self):
         return self._post("/queue", {"clear": True})

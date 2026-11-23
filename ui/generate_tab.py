@@ -1,0 +1,572 @@
+import json
+from pathlib import Path
+
+import qtawesome as qta
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QIntValidator
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QComboBox,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.workflow_runner import WorkflowRunner
+from ui.widgets import ImagePreview, LabeledSlider, ThumbStrip
+from ui.workers import FunctionWorker, GenerateWorker
+
+FALLBACK_OBJECT_INFO = {
+    "sampler_name": ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "ddim"],
+    "scheduler": ["normal", "karras", "exponential", "sgm_uniform", "simple"],
+}
+
+
+class GenerateTab(QWidget):
+    progress_signal = Signal(int, int, str)
+    busy_changed = Signal(bool)
+    message = Signal(str)
+    send_to_img2img = Signal(str)
+    send_to_face = Signal(str)
+    send_to_caption = Signal(str)
+
+    workflow_name = "txt2img"
+    tab_key = "txt2img"
+    default_preset = "512×768"
+
+    def __init__(self, client_getter, workflows_dir, settings, adult_getter, parent=None):
+        super().__init__(parent)
+        self.client_getter = client_getter
+        self.workflows_dir = Path(workflows_dir)
+        self.settings = settings
+        self.adult_getter = adult_getter
+        self.results = []
+        self._adult_by_path = {}
+        self._worker = None
+        self._remaining = 0
+        self._interrupted = False
+        self._last_seed = None
+        self._build()
+        self._restore_state()
+        QTimer.singleShot(0, self.reload_models)
+        QTimer.singleShot(50, self.reload_object_info)
+
+    def _build(self):
+        main = QHBoxLayout(self)
+        main.setContentsMargins(8, 8, 8, 8)
+
+        left_scroll = QScrollArea()
+        left_scroll.setWidgetResizable(True)
+        left_widget = QWidget()
+        left = QVBoxLayout(left_widget)
+        left_scroll.setWidget(left_widget)
+        left_scroll.setMinimumWidth(360)
+
+        left.addLayout(self._model_row())
+        left.addWidget(self._build_extra_top())
+        left.addWidget(QLabel("正向提示詞"))
+        self.positive = QPlainTextEdit()
+        self.positive.setPlaceholderText("描述想要生成的內容")
+        self.positive.setFixedHeight(84)
+        left.addWidget(self.positive)
+        left.addWidget(QLabel("反向提示詞"))
+        self.negative = QPlainTextEdit()
+        self.negative.setPlaceholderText("不想出現的內容")
+        self.negative.setFixedHeight(60)
+        left.addWidget(self.negative)
+
+        sampler_row = QHBoxLayout()
+        self.sampler_combo = QComboBox()
+        self.scheduler_combo = QComboBox()
+        sampler_row.addWidget(self._labeled("取樣器", self.sampler_combo))
+        sampler_row.addWidget(self._labeled("排程器", self.scheduler_combo))
+        left.addLayout(sampler_row)
+
+        sliders = QHBoxLayout()
+        self.steps_slider = LabeledSlider("步數", 1, 60, 1, 25, decimals=0)
+        self.cfg_slider = LabeledSlider("CFG", 1, 15, 0.5, 7, decimals=1)
+        sliders.addWidget(self.steps_slider)
+        sliders.addWidget(self.cfg_slider)
+        left.addLayout(sliders)
+
+        self._extra_sliders = QVBoxLayout()
+        left.addLayout(self._extra_sliders)
+        self._build_extra_sliders()
+
+        left.addWidget(self._size_group())
+        left.addLayout(self._seed_row())
+        left.addLayout(self._count_row())
+
+        self.lora_button = QPushButton("加入 LoRA（P1）")
+        self.lora_button.setEnabled(False)
+        left.addWidget(self.lora_button)
+        left.addStretch(1)
+
+        buttons = QHBoxLayout()
+        self.generate_button = QPushButton(qta.icon("mdi6.play"), "生成")
+        self.generate_button.setDefault(True)
+        self.generate_button.clicked.connect(self.generate)
+        self.interrupt_button = QPushButton(qta.icon("mdi6.stop"), "中斷")
+        self.interrupt_button.setEnabled(False)
+        self.interrupt_button.clicked.connect(self.interrupt)
+        buttons.addWidget(self.generate_button, 2)
+        buttons.addWidget(self.interrupt_button, 1)
+        left.addLayout(buttons)
+
+        right = QVBoxLayout()
+        self.preview = ImagePreview()
+        self.thumbs = ThumbStrip()
+        self.thumbs.selected_path.connect(self._show_path)
+        right.addWidget(self.preview, 1)
+        right.addWidget(self.thumbs)
+        right.addLayout(self._result_buttons())
+
+        main.addWidget(left_scroll, 5)
+        main.addLayout(right, 7)
+
+    def _labeled(self, text, widget):
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(QLabel(text))
+        layout.addWidget(widget)
+        return box
+
+    def _model_row(self):
+        row = QHBoxLayout()
+        self.model_combo = QComboBox()
+        self.refresh_button = QPushButton(qta.icon("mdi6.refresh"), "")
+        self.refresh_button.setToolTip("重新整理模型清單")
+        self.refresh_button.setFixedWidth(36)
+        self.refresh_button.clicked.connect(self.reload_models)
+        row.addWidget(QLabel("模型"))
+        row.addWidget(self.model_combo, 1)
+        row.addWidget(self.refresh_button)
+        return row
+
+    def _build_extra_top(self):
+        return QWidget()
+
+    def _build_extra_sliders(self):
+        pass
+
+    def _preset_names(self):
+        return ["512×768", "768×512", "832×1216", "自訂"]
+
+    def _size_group(self):
+        group = QGroupBox("尺寸")
+        layout = QVBoxLayout(group)
+        row = QHBoxLayout()
+        self.size_group = QButtonGroup(self)
+        self.size_group.setExclusive(True)
+        self._preset_sizes = {
+            "512×768": (512, 768),
+            "768×512": (768, 512),
+            "832×1216": (832, 1216),
+        }
+        for name in self._preset_names():
+            btn = QPushButton(name)
+            btn.setCheckable(True)
+            btn.clicked.connect(lambda _=False, n=name: self._size_selected(n))
+            self.size_group.addButton(btn)
+            row.addWidget(btn)
+        layout.addLayout(row)
+        self.size_spin_widget = QWidget()
+        spin_row = QHBoxLayout(self.size_spin_widget)
+        spin_row.setContentsMargins(0, 0, 0, 0)
+        self.width_spin = QSpinBox()
+        self.height_spin = QSpinBox()
+        for spin in (self.width_spin, self.height_spin):
+            spin.setRange(64, 4096)
+            spin.setSingleStep(8)
+            spin.setValue(512)
+        self.width_spin.valueChanged.connect(lambda v: self._snap_spin(self.width_spin, v))
+        self.height_spin.valueChanged.connect(lambda v: self._snap_spin(self.height_spin, v))
+        spin_row.addWidget(QLabel("寬"))
+        spin_row.addWidget(self.width_spin)
+        spin_row.addWidget(QLabel("高"))
+        spin_row.addWidget(self.height_spin)
+        spin_row.addStretch(1)
+        self.size_spin_widget.setVisible(False)
+        layout.addWidget(self.size_spin_widget)
+        self.size_hint = QLabel("")
+        layout.addWidget(self.size_hint)
+        return group
+
+    def _snap_spin(self, spin, value):
+        snapped = max(64, int(round(value / 8.0)) * 8)
+        if snapped != value:
+            spin.setValue(snapped)
+
+    def _seed_row(self):
+        row = QHBoxLayout()
+        self.seed_edit = QLineEdit("-1")
+        self.seed_edit.setValidator(QIntValidator(-1, 2**31 - 1, self))
+        self.seed_edit.setToolTip("-1 = 隨機")
+        dice = QPushButton(qta.icon("mdi6.dice-5"), "隨機")
+        dice.setToolTip("設回 -1（隨機）")
+        dice.clicked.connect(lambda: self.seed_edit.setText("-1"))
+        reuse = QPushButton(qta.icon("mdi6.history"), "沿用上一張")
+        reuse.clicked.connect(self._reuse_seed)
+        row.addWidget(QLabel("種子"))
+        row.addWidget(self.seed_edit, 1)
+        row.addWidget(dice)
+        row.addWidget(reuse)
+        return row
+
+    def _count_row(self):
+        row = QHBoxLayout()
+        self.count_spin = QSpinBox()
+        self.count_spin.setRange(1, 8)
+        self.count_spin.setValue(1)
+        row.addWidget(QLabel("張數"))
+        row.addWidget(self.count_spin)
+        row.addStretch(1)
+        return row
+
+    def _result_buttons(self):
+        row = QHBoxLayout()
+        open_button = QPushButton(qta.icon("mdi6.folder-open"), "開啟資料夾")
+        open_button.clicked.connect(self._open_folder)
+        self.to_img2img_button = QPushButton("送到圖生圖")
+        self.to_img2img_button.clicked.connect(self._send_img2img)
+        self.to_face_button = QPushButton("送到換臉")
+        self.to_face_button.clicked.connect(self._send_face)
+        to_caption = QPushButton("反推")
+        to_caption.clicked.connect(self._send_caption)
+        row.addWidget(open_button)
+        row.addWidget(self.to_img2img_button)
+        row.addWidget(self.to_face_button)
+        row.addWidget(to_caption)
+        return row
+
+    def _reuse_seed(self):
+        if self._last_seed is None:
+            self.message.emit("還沒有上一張的種子")
+            return
+        self.seed_edit.setText(str(self._last_seed))
+
+    def reload_models(self):
+        def task():
+            client = self.client_getter()
+            return client.list_models("checkpoints", bool(self.adult_getter()))
+
+        worker = FunctionWorker(task, self)
+        worker.result.connect(self._models_loaded)
+        worker.error.connect(lambda text: self.message.emit(f"讀取模型失敗：{text}"))
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _models_loaded(self, names):
+        current = self.model_combo.currentText()
+        self.model_combo.clear()
+        self.model_combo.addItems(list(names or []))
+        if current:
+            index = self.model_combo.findText(current)
+            if index >= 0:
+                self.model_combo.setCurrentIndex(index)
+        self._apply_pending_model()
+        if not names:
+            self.message.emit("模型清單是空的，請確認 ComfyUI 的 models\\checkpoints")
+
+    def reload_object_info(self):
+        def task():
+            client = self.client_getter()
+            info = client._get("/object_info/KSampler", timeout=30)
+            node = (info or {}).get("KSampler") or {}
+            required = (node.get("input") or {}).get("required") or {}
+            result = {}
+            for key in ("sampler_name", "scheduler"):
+                spec = required.get(key) or []
+                options = spec[0] if spec and isinstance(spec[0], list) else None
+                result[key] = options or FALLBACK_OBJECT_INFO[key]
+            return result
+
+        worker = FunctionWorker(task, self)
+        worker.result.connect(self._object_info_loaded)
+        worker.error.connect(lambda text: self.message.emit(f"讀取取樣器失敗：{text}"))
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _object_info_loaded(self, data):
+        for key, combo, fallback in (
+            ("sampler_name", self.sampler_combo, "euler"),
+            ("scheduler", self.scheduler_combo, "normal"),
+        ):
+            current = combo.currentText() or fallback
+            combo.clear()
+            combo.addItems(list(data.get(key) or FALLBACK_OBJECT_INFO[key]))
+            index = combo.findText(current)
+            combo.setCurrentIndex(index if index >= 0 else 0)
+
+    def _size_selected(self, name):
+        custom = name == "自訂"
+        self.size_spin_widget.setVisible(custom)
+        if name in self._preset_sizes:
+            width, height = self._preset_sizes[name]
+            self.width_spin.setValue(width)
+            self.height_spin.setValue(height)
+        self.size_hint.setText("")
+        self._update_original_button()
+        self._original_size_requested(name)
+
+    def _original_size_requested(self, name):
+        pass
+
+    def _update_original_button(self):
+        pass
+
+    def _current_size(self):
+        if self.size_spin_widget.isVisible():
+            return self.width_spin.value(), self.height_spin.value()
+        name = self._selected_size_name()
+        return self._preset_sizes.get(name, (512, 768))
+
+    def _selected_size_name(self):
+        button = self.size_group.checkedButton()
+        return button.text() if button else self.default_preset
+
+    def _values(self):
+        try:
+            steps = int(self.steps_slider.value())
+        except (TypeError, ValueError):
+            steps = 25
+        seed_text = self.seed_edit.text().strip()
+        if seed_text in ("", "-"):
+            seed = -1
+        else:
+            try:
+                seed = int(seed_text)
+            except ValueError:
+                seed = -1
+        width, height = self._current_size()
+        values = {
+            "ckpt": self.model_combo.currentText(),
+            "positive": self.positive.toPlainText(),
+            "negative": self.negative.toPlainText(),
+            "sampler_name": self.sampler_combo.currentText(),
+            "scheduler": self.scheduler_combo.currentText(),
+            "steps": steps,
+            "cfg": float(self.cfg_slider.value()),
+            "seed": seed,
+            "width": width,
+            "height": height,
+        }
+        self._collect_extra(values)
+        return values
+
+    def _collect_extra(self, values):
+        pass
+
+    def generate(self):
+        if self._worker is not None:
+            self.message.emit("正在生成中，請先等待或按中斷")
+            return
+        values = self._values()
+        if values["width"] % 8 or values["height"] % 8:
+            self.message.emit("寬、高必須是 8 的倍數")
+            return
+        if not values["ckpt"]:
+            self.message.emit("請先選擇模型")
+            return
+        if not values["positive"].strip():
+            self.message.emit("請輸入正向提示詞")
+            return
+        self.settings.set_tab(self.tab_key, values)
+        try:
+            self.settings.save()
+        except OSError:
+            pass
+        self._remaining = self.count_spin.value()
+        self._interrupted = False
+        self.results = []
+        self.thumbs.clear()
+        self._adult_by_path = {}
+        self.preview.clear_image()
+        self._start_next()
+
+    def _start_next(self):
+        values = self._values()
+        if values["width"] % 8 or values["height"] % 8:
+            self.message.emit("寬、高必須是 8 的倍數")
+            self._finish_batch()
+            return
+        adult = bool(self.adult_getter())
+        runner = WorkflowRunner(self.client_getter(), self.workflows_dir)
+        worker = GenerateWorker(runner, self.workflow_name, values, adult_mode=adult, parent=self)
+        worker.progress.connect(self.progress_signal)
+        worker.preview.connect(self.preview.set_image)
+        worker.finished_ok.connect(self._run_ok)
+        worker.failed.connect(self._run_failed)
+        worker.finished.connect(lambda w=worker: self._worker_finished(w))
+        worker.finished.connect(worker.deleteLater)
+        self._worker = worker
+        self._current_adult = adult
+        self._set_busy(True)
+        worker.start()
+
+    def _run_ok(self, paths):
+        self._last_seed = self._worker.current_seed() if self._worker else None
+        for path in paths:
+            self.results.append(path)
+            self._adult_by_path[path] = getattr(self, "_current_adult", False)
+            self.thumbs.add_image(path)
+        if paths:
+            self.preview.set_image(paths[-1])
+        self._remaining -= 1
+        if self._remaining > 0 and not self._interrupted:
+            self._worker = None
+            self._start_next()
+
+    def _run_failed(self, text):
+        self._remaining = 1
+        self.message.emit(text)
+
+    def _worker_finished(self, worker=None):
+        if worker is not None and self._worker is not worker:
+            return
+        self._worker = None
+        self._finish_batch()
+
+    def _finish_batch(self):
+        self._set_busy(False)
+
+    def _set_busy(self, busy):
+        self.generate_button.setEnabled(not busy)
+        self.interrupt_button.setEnabled(busy)
+        self.busy_changed.emit(busy)
+
+    def interrupt(self):
+        if self._worker is None:
+            return
+        self._interrupted = True
+        self._remaining = 0
+        self.message.emit("正在中斷…")
+        self._worker.request_interrupt()
+
+    def _show_path(self, path):
+        self.preview.set_image(path)
+        adult = self._adult_by_path.get(path)
+        if adult is None:
+            adult = self._sidecar_adult(path)
+            self._adult_by_path[path] = adult
+        self.to_face_button.setVisible(not adult)
+
+    @staticmethod
+    def _sidecar_adult(path):
+        sidecar = Path(path).with_suffix(".json")
+        try:
+            data = json.loads(sidecar.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return bool(data.get("adult"))
+
+    def _current_path(self):
+        item = self.thumbs.currentItem()
+        return item.data(Qt.UserRole) if item else None
+
+    def _open_folder(self):
+        path = self._current_path()
+        folder = Path(path).parent if path else Path(str(self.settings.get("output_dir", ".")))
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    def _send_img2img(self):
+        path = self._current_path()
+        if path:
+            self.send_to_img2img.emit(path)
+
+    def _send_face(self):
+        path = self._current_path()
+        if not path:
+            return
+        if self._sidecar_adult(path):
+            self.message.emit("成人模式產生的圖片不能送到換臉")
+            return
+        self.send_to_face.emit(path)
+
+    def _send_caption(self):
+        path = self._current_path()
+        if path:
+            self.send_to_caption.emit(path)
+
+    def _restore_state(self):
+        saved = self.settings.get_tab(self.tab_key)
+        if not saved:
+            default = self._default_state()
+            self._apply_state(default)
+            return
+        self._apply_state(saved)
+
+    def _default_state(self):
+        return {
+            "steps": 25,
+            "cfg": 7,
+            "seed": -1,
+            "count": 1,
+            "sampler_name": "euler",
+            "scheduler": "normal",
+            "width": 512,
+            "height": 768,
+            "size": self.default_preset,
+        }
+
+    def _apply_state(self, state):
+        self.positive.setPlainText(str(state.get("positive", "")))
+        self.negative.setPlainText(str(state.get("negative", "")))
+        self.steps_slider.set_value(state.get("steps", 25))
+        self.cfg_slider.set_value(state.get("cfg", 7))
+        self.seed_edit.setText(str(state.get("seed", -1)))
+        self.count_spin.setValue(int(state.get("count", 1) or 1))
+        self._apply_custom_state(state)
+        width = int(state.get("width", 512) or 512)
+        height = int(state.get("height", 768) or 768)
+        self.width_spin.setValue(width)
+        self.height_spin.setValue(height)
+        size = str(state.get("size") or "")
+        for button in self.size_group.buttons():
+            if button.text() == size:
+                button.setChecked(True)
+                self._size_selected(size)
+                break
+        else:
+            first = self.size_group.buttons()[0]
+            first.setChecked(True)
+            self._size_selected(first.text())
+        model = str(state.get("ckpt") or "")
+        if model:
+            self._pending_model = model
+
+    def _apply_custom_state(self, state):
+        sampler = str(state.get("sampler_name") or "euler")
+        scheduler = str(state.get("scheduler") or "normal")
+        self.sampler_combo.addItem(sampler)
+        self.scheduler_combo.addItem(scheduler)
+
+    def _apply_pending_model(self):
+        model = getattr(self, "_pending_model", None)
+        if not model:
+            return
+        index = self.model_combo.findText(model)
+        if index >= 0:
+            self.model_combo.setCurrentIndex(index)
+
+    def save_state(self):
+        values = self._values()
+        values["size"] = self._selected_size_name()
+        values["count"] = self.count_spin.value()
+        self.settings.set_tab(self.tab_key, values)
+        try:
+            self.settings.save()
+        except OSError:
+            pass

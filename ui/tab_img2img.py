@@ -1,0 +1,83 @@
+from PySide6.QtWidgets import QLabel
+from PySide6.QtGui import QImage
+
+from ui.generate_tab import GenerateTab
+from ui.widgets import ImageDropBox, LabeledSlider
+
+
+class Img2ImgTab(GenerateTab):
+    workflow_name = "img2img"
+    tab_key = "img2img"
+    default_preset = "沿用原圖"
+
+    def _build_extra_top(self):
+        self.drop_box = ImageDropBox()
+        self.drop_box.image_changed.connect(self._input_changed)
+        return self.drop_box
+
+    def _build_extra_sliders(self):
+        self.denoise_slider = LabeledSlider("重繪幅度", 0.05, 1.0, 0.05, 0.55, decimals=2)
+        hint = QLabel("越低越接近原圖")
+        hint.setStyleSheet("color: gray; font-size: 11px;")
+        self._extra_sliders.addWidget(self.denoise_slider)
+        self._extra_sliders.addWidget(hint)
+
+    def _preset_names(self):
+        return ["沿用原圖", "512×768", "768×512", "832×1216", "自訂"]
+
+    def _size_selected(self, name):
+        super()._size_selected(name)
+        if name == "沿用原圖":
+            width, height = self._original_size()
+            self.size_hint.setText(f"沿用原圖 {width}×{height}（換算為 8 的倍數）")
+
+    def _original_size(self):
+        path = self.drop_box.path()
+        if path:
+            image = QImage(path)
+            if not image.isNull():
+                return (
+                    max(64, int(round(image.width() / 8.0)) * 8),
+                    max(64, int(round(image.height() / 8.0)) * 8),
+                )
+        return 512, 768
+
+    def _current_size(self):
+        if self._selected_size_name() == "沿用原圖":
+            return self._original_size()
+        return super()._current_size()
+
+    def _input_changed(self, path):
+        if self._selected_size_name() == "沿用原圖":
+            self._size_selected("沿用原圖")
+
+    def set_input_image(self, path):
+        self.drop_box.set_image(path)
+
+    def _collect_extra(self, values):
+        values["input_image"] = self.drop_box.path()
+        values["denoise"] = float(self.denoise_slider.value())
+
+    def generate(self):
+        if not self.drop_box.path():
+            self.message.emit("請先選擇輸入圖片")
+            return
+        super().generate()
+
+    def _default_state(self):
+        state = super()._default_state()
+        state.update({"size": "沿用原圖", "denoise": 0.55})
+        return state
+
+    def _apply_custom_state(self, state):
+        super()._apply_custom_state(state)
+        self.denoise_slider.set_value(state.get("denoise", 0.55))
+        input_image = str(state.get("input_image") or "")
+        if input_image:
+            from pathlib import Path
+
+            if Path(input_image).exists():
+                self.drop_box.set_image(input_image)
+
+    def save_state(self):
+        super().save_state()
