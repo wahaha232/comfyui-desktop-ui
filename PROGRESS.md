@@ -6,21 +6,21 @@
 
 ## 目前狀態
 
-- 目前階段：批次執行準備（S2.1 → S4 → S3 → S5-1～S5-5），**排定 2026-11-23 18:00 開工**
-- 最後更新：2026-11-23 15:20
-- 最後一次 commit：S2 完成（見 git log）
+- 目前階段：批次執行中（S2.1 ✅，下一步 S4）
+- 最後更新：2026-11-23 18:38
+- 最後一次 commit：S2.1（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 18:00 後照 docs/批次執行提示詞.md 的 text 區塊，從 S2.1 開始依序執行 8 個步驟
-2. 每步結束更新 PROGRESS.md 與 docs/reports/批次執行報告_20261123.md，並 commit＋push
-3. S3 前提：S2.1 第 2 項（成人圖經圖生圖仍標 adult）驗收通過，否則跳過 S3 並在報告標 ⏭️
+1. 執行 docs/S4_提示詞.md 的 text 區塊（反推分頁；WD14 標籤模型第一次會下載，要確認下載到 G:）
+2. 之後 docs/S3_提示詞.md（前提已達成：S2.1 第 2 項驗收通過）
+3. 每步結束更新 PROGRESS.md 與 docs/reports/批次執行報告_20261123.md 並 commit＋push
 
 ## 批次執行（開始 2026-11-23 18:00）
 
 | 步驟 | 狀態 |
 |---|---|
-| S2.1 | ⬜ |
+| S2.1 | ✅ 18:00～18:38 |
 | S4 | ⬜ |
 | S3 | ⬜ |
 | S5-1 | ⬜ |
@@ -29,7 +29,7 @@
 | S5-4 | ⬜ |
 | S5-5 | ⬜ |
 
-- 下一個：S2.1（docs\S2.1_修正提示詞.md）
+- 下一個：S4（docs\S4_提示詞.md）
 
 ## 階段進度
 
@@ -38,7 +38,7 @@
 | E1 WD14 Tagger | ✅ 完成 2026-11-23 | 節點已載入；requirements 只有 onnxruntime（已存在），python_embeded 套件 0 變更 |
 | E2 .venv（G:\ComfyUI\desktop_ui\.venv） | ✅ 完成 2026-11-23 | Python 3.12.10（G:\Python312）；PySide6 6.12.0 |
 | S1 核心層 | ✅ 完成 2026-11-23（S1.1 修正完成） | workflows＋map＋core 完成；S1.1：WS 先連線＋execution_success＋5 秒 /history 保險、ComfyError 400 中文節點錯誤、預覽只收類型 1、pending 取消刪除、cli --save-preview；全部實測通過 |
-| S2 文生圖 / 圖生圖 / 成人模式 | ✅ 完成 2026-11-23（待 S2.1 修正） | 程式＋實機驗收全部通過（A1～A3、B1～B5、C1～C7、D1～D2）；interrupt 已隔離其他程式任務 |
+| S2 文生圖 / 圖生圖 / 成人模式 | ✅ 完成 2026-11-23（S2.1 修正完成） | 程式＋實機驗收全部通過（A1～A3、B1～B5、C1～C7、D1～D2）；S2.1：TEMP 指到 G:、adult 經圖生圖保留、關窗確認＋中斷、太早中斷有效；23 項自動驗收＋中斷隔離回歸全 PASS |
 | S3 換臉（FaceFusion） | ⬜ 未開始 | |
 | S4 反推 | ⬜ 未開始 | |
 | S5 P1 功能 | ⬜ 未開始 | |
@@ -67,6 +67,11 @@
 - S2 離線與無預覽實測：關掉 ComfyUI 後生成→中文「ComfyUI 沒有回應，請按右上角啟動」、按鈕恢復；以不含 --preview-method 的指令啟動 ComfyUI 仍可正常出圖（預覽影格照樣有 2 張）；按 UI「啟動 ComfyUI」可恢復連線（目前 PID 21380，帶 latent2rgb）
 - S2 主題實測：設定分頁切深色/淺色 stylesheet 30728/30716 字元、切回正常，theme 存到 config.local.json
 - S1 實測輸出：`output\desktop_ui_txt2img_00001_.png`、`output\desktop_ui_img2img_00001_.png`；interrupt() 實測 running 1→0、無輸出
+- S2.1 `core\comfy_process._env()` 改為直接指定（不用 setdefault）TEMP/TMP=G:\ComfyUI\_temp、HF_HOME=G:\ComfyUI\_cache\huggingface、PIP_CACHE_DIR=G:\ComfyUI\_cache\pip，並自動建立資料夾；實測用程式重啟 ComfyUI（PID 42736）後，以 python_embeded＋psutil 讀該程序環境變數，三項都是 G:
+- S2.1 圖生圖 adult 規則：輸出的 adult = 成人模式開關 OR 輸入圖 sidecar 的 adult（`ui\tab_img2img._input_sidecar_adult`）；sidecar 多記 `source_image`、`source_adult`（無 sidecar 時 source_adult=null，輸出 adult 只看開關）
+- S2.1 關窗：`MainWindow.closeEvent` 若有 GenerateWorker 在跑，跳「目前有任務正在生成，關閉會中斷它。確定要關閉嗎？」；確定→`GenerateTab.interrupt_and_wait(10000)` 等 worker 結束再關
+- S2.1 太早中斷：`ComfyClient.interrupt()` 沒有 prompt_id 時設 `_pending_cancel`，`run()` 取得 prompt_id 後立刻 `_cancel_queued()`（查 /queue，pending→delete、running→interrupt，查不到 1 秒後也 delete）並以「已取消」結束；`GenerateWorker._do_interrupt` 只在 worker 還在跑時呼叫，做完重設 `_interrupting`
+- S2.1 驗收腳本：`G:\ComfyUI\_temp\s21_test.py`（23 項全 PASS）、`s21_regress.py`（中斷隔離：模擬 bot 任務照常出圖、我方取消 PASS）、`s21_envcheck.py`（讀執行中 ComfyUI 的 TEMP/TMP/HF_HOME）
 
 ## 未解問題
 
@@ -76,9 +81,11 @@
 - [S1/S2 已解決] Telegram Bot 已實機生圖通過（D1/D2）
 - [S2 已處理] 預覽需要 `--preview-method latent2rgb`：S2 的啟動按鈕已帶此參數；實測用 bat 式啟動（無此參數）也能生成，只是預覽不保證。
 - [S2 已處理] `interrupt()` 會誤中斷別人任務：已改成先查 /queue（見上），並用兩個 client 實測。
+- [S2.1 待觀察] 用 `ComfyProcess.start(wait=180)` 重啟 ComfyUI 時回傳 `timeout`，但程序有起來、約 3 分多鐘後 `/system_stats` 才 200；目前判斷是這台機器啟動較慢（不是本次改動造成，重啟前後同一套指令），S4 若再遇到就量測啟動時間。
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
 
+- 2026-11-23 18:00～18:38 S2.1 修正完成：①`_env()` 直接指定 TEMP/TMP/HF_HOME/PIP_CACHE_DIR＋建資料夾（重啟後實讀 PID 42736 三項都是 G:）②圖生圖 adult = 開關 OR 輸入 sidecar，sidecar 加 source_image/source_adult（實測 A adult=true → 關成人 → B adult=true、換臉按鈕隱藏）③closeEvent 確認＋interrupt＋最多等 10 秒（offscreen 實測確認視窗、worker 停止、佇列無殘留、無新圖）④interrupt() 沒有 prompt_id 時記待取消、拿到後刪佇列並以「已取消」結束，_interrupting 會重設（0.2 秒中斷實測有效、按鈕恢復、無出圖）；中斷隔離回歸（另一 client 任務照常出圖）PASS
 - 2026-11-23 15:20 批次執行準備：git pull 取得 docs\批次執行提示詞.md、docs\後續啟動指令.md；建立「批次執行」段落（8 步全 ⬜），排定 18:00（離峰）開工；現在為平日尖峰（14:00～18:00）不開工
 - 2026-11-23 14:00 S2.1：Get-Date 顯示 14:00，已進入平日尖峰時段（14:00～18:00），依共用規則第 1 節未開工；下次離峰（18:00 後）再執行 docs/S2.1_修正提示詞.md
 - 2026-11-23 公司端審查 S2（bc7fab1）：interrupt 隔離、背景執行緒、錯誤訊息、成人模式過濾都正確；發現 4 個問題（TEMP 仍寫 C:、成人圖經圖生圖後標記消失可送換臉、生成中關視窗可能閃退、太早按中斷無效）→ 新增 docs/S2.1_修正提示詞.md

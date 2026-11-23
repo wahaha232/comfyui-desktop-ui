@@ -368,6 +368,22 @@ class GenerateTab(QWidget):
     def _collect_extra(self, values):
         pass
 
+    def _output_adult(self, mode):
+        return bool(mode)
+
+    def _sidecar_meta(self):
+        return {}
+
+    def has_active_task(self):
+        return self._worker is not None
+
+    def interrupt_and_wait(self, timeout_ms=10000):
+        worker = self._worker
+        if worker is None:
+            return True
+        self.interrupt()
+        return worker.wait(int(timeout_ms))
+
     def generate(self):
         if self._worker is not None:
             self.message.emit("正在生成中，請先等待或按中斷")
@@ -402,8 +418,16 @@ class GenerateTab(QWidget):
             self._finish_batch()
             return
         adult = bool(self.adult_getter())
+        output_adult = bool(self._output_adult(adult))
         runner = WorkflowRunner(self.client_getter(), self.workflows_dir)
-        worker = GenerateWorker(runner, self.workflow_name, values, adult_mode=adult, parent=self)
+        worker = GenerateWorker(
+            runner,
+            self.workflow_name,
+            values,
+            adult_mode=output_adult,
+            parent=self,
+            extra_sidecar=self._sidecar_meta(),
+        )
         worker.progress.connect(self.progress_signal)
         worker.preview.connect(self.preview.set_image)
         worker.finished_ok.connect(self._run_ok)
@@ -411,7 +435,7 @@ class GenerateTab(QWidget):
         worker.finished.connect(lambda w=worker: self._worker_finished(w))
         worker.finished.connect(worker.deleteLater)
         self._worker = worker
-        self._current_adult = adult
+        self._current_adult = output_adult
         self._set_busy(True)
         worker.start()
 

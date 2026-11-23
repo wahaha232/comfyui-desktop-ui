@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from PySide6.QtWidgets import QLabel
 from PySide6.QtGui import QImage
 
@@ -58,6 +61,29 @@ class Img2ImgTab(GenerateTab):
         values["input_image"] = self.drop_box.path()
         values["denoise"] = float(self.denoise_slider.value())
 
+    def _input_sidecar_adult(self):
+        path = self.drop_box.path()
+        if not path:
+            return None
+        sidecar = Path(path).with_suffix(".json")
+        try:
+            data = json.loads(sidecar.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict) or "adult" not in data:
+            return None
+        return bool(data.get("adult"))
+
+    def _output_adult(self, mode):
+        source_adult = self._input_sidecar_adult()
+        return bool(mode) or bool(source_adult)
+
+    def _sidecar_meta(self):
+        return {
+            "source_image": self.drop_box.path(),
+            "source_adult": self._input_sidecar_adult(),
+        }
+
     def generate(self):
         if not self.drop_box.path():
             self.message.emit("請先選擇輸入圖片")
@@ -74,8 +100,6 @@ class Img2ImgTab(GenerateTab):
         self.denoise_slider.set_value(state.get("denoise", 0.55))
         input_image = str(state.get("input_image") or "")
         if input_image:
-            from pathlib import Path
-
             if Path(input_image).exists():
                 self.drop_box.set_image(input_image)
 

@@ -61,10 +61,17 @@ class ComfyProcess:
         env = os.environ.copy()
         temp = self.comfy_root / "_temp"
         cache = self.comfy_root / "_cache"
-        env.setdefault("TEMP", str(temp))
-        env.setdefault("TMP", str(temp))
-        env.setdefault("HF_HOME", str(cache / "huggingface"))
-        env.setdefault("PIP_CACHE_DIR", str(cache / "pip"))
+        hf_home = cache / "huggingface"
+        pip_cache = cache / "pip"
+        for path in (temp, hf_home, pip_cache):
+            try:
+                path.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass
+        env["TEMP"] = str(temp)
+        env["TMP"] = str(temp)
+        env["HF_HOME"] = str(hf_home)
+        env["PIP_CACHE_DIR"] = str(pip_cache)
         return env
 
     def start(self, wait=120, poll=1.0):

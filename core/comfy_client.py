@@ -30,6 +30,7 @@ class ComfyClient:
         self.client_id = str(uuid.uuid4())
         self.current_prompt_id = None
         self._cancelled_prompts = set()
+        self._pending_cancel = False
 
     def _get(self, path, timeout=30):
         r = requests.get(f"{self.url}{path}", timeout=timeout)
@@ -105,8 +106,13 @@ class ComfyClient:
         try:
             prompt_id = self.queue_prompt(workflow)
             self.current_prompt_id = prompt_id
+            if self._pending_cancel:
+                self._pending_cancel = False
+                self._cancel_queued(prompt_id)
+                raise RuntimeError("已取消")
             self._listen(ws, prompt_id, on_progress, on_preview, timeout)
         finally:
+            self._pending_cancel = False
             ws.close()
             self.current_prompt_id = None
             if prompt_id:
@@ -168,19 +174,30 @@ class ComfyClient:
     def interrupt(self, prompt_id=None):
         prompt_id = prompt_id or self.current_prompt_id
         if not prompt_id:
+            self._pending_cancel = True
             return {}
-        queue = self.get_queue()
-        running = [item[1] for item in queue.get("queue_running") or []]
-        pending = [item[1] for item in queue.get("queue_pending") or []]
-        if prompt_id in running:
-            result = self._post("/interrupt")
-            self._cancelled_prompts.add(prompt_id)
-            return result
-        if prompt_id in pending:
-            result = self._post("/queue", {"delete": [prompt_id]})
-            self._cancelled_prompts.add(prompt_id)
-            return result
-        return {}
+        return self._cancel_queued(prompt_id)
+
+    def _cancel_queued(self, prompt_id):
+        for _ in range(10):
+            try:
+                queue = self.get_queue()
+            except requests.RequestException:
+                queue = {}
+            running = [item[1] for item in queue.get("queue_running") or []]
+            pending = [item[1] for item in queue.get("queue_pending") or []]
+            if prompt_id in running:
+                self._cancelled_prompts.add(prompt_id)
+                return self._post("/interrupt")
+            if prompt_id in pending:
+                self._cancelled_prompts.add(prompt_id)
+                return self._post("/queue", {"delete": [prompt_id]})
+            time.sleep(0.1)
+        self._cancelled_prompts.add(prompt_id)
+        try:
+            return self._post("/queue", {"delete": [prompt_id]})
+        except requests.RequestException:
+            return {}
 
     def clear_queue(self):
         return self._post("/queue", {"clear": True})

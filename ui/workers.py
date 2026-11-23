@@ -52,12 +52,13 @@ class GenerateWorker(QThread):
     finished_ok = Signal(list)
     failed = Signal(str)
 
-    def __init__(self, runner, name, values, adult_mode=False, parent=None):
+    def __init__(self, runner, name, values, adult_mode=False, parent=None, extra_sidecar=None):
         super().__init__(parent)
         self.runner = runner
         self.name = name
         self.values = dict(values or {})
         self.adult_mode = bool(adult_mode)
+        self.extra_sidecar = dict(extra_sidecar or {})
         self._interrupting = False
 
     def current_seed(self):
@@ -71,9 +72,12 @@ class GenerateWorker(QThread):
 
     def _do_interrupt(self):
         try:
-            self.runner.client.interrupt()
+            if self.isRunning():
+                self.runner.client.interrupt()
         except Exception:
             pass
+        finally:
+            self._interrupting = False
 
     def run(self):
         seed = self.values.get("seed", -1)
@@ -113,6 +117,7 @@ class GenerateWorker(QThread):
             "params": self.values,
             "images": [str(p) for p in paths],
         }
+        payload.update(self.extra_sidecar)
         for path in paths:
             sidecar = Path(path).with_suffix(".json")
             try:

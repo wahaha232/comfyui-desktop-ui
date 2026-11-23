@@ -326,6 +326,27 @@ class MainWindow(QMainWindow):
                 pass
 
     def closeEvent(self, event):
+        active = [
+            tab
+            for tab in (self.txt2img_tab, self.img2img_tab)
+            if tab.has_active_task()
+        ]
+        if active:
+            answer = QMessageBox.question(
+                self,
+                "關閉",
+                "目前有任務正在生成，關閉會中斷它。確定要關閉嗎？",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+            for tab in active:
+                try:
+                    tab.interrupt_and_wait(10000)
+                except Exception:
+                    pass
         for tab in (self.txt2img_tab, self.img2img_tab):
             try:
                 tab.save_state()
