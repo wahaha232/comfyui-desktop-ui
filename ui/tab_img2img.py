@@ -80,13 +80,17 @@ class Img2ImgTab(GenerateTab):
         return "img2img"
 
     def generate(self):
-        if self.inpaint_check.isChecked():
-            if not self.drop_box.path():
-                self.message.emit("局部重繪需要先選輸入圖片")
-                return
-            if not self.mask_canvas.has_mask():
-                self.message.emit("請先在圖上畫遮罩")
-                return
+        if not self.drop_box.path():
+            self.message.emit("請先選擇輸入圖片")
+            return
+        if self.inpaint_check.isChecked() and not self.mask_canvas.has_mask():
+            self.message.emit("請先在圖上畫遮罩")
+            return
+        if not self.positive.toPlainText().strip():
+            default = str(self.settings.get("img2img_default_prompt") or "").strip()
+            if default:
+                self.positive.setPlainText(default)
+                self.message.emit(f"未提供提示詞，使用預設提示詞：{default}")
         super().generate()
 
     def _mask_path(self):
@@ -203,12 +207,6 @@ class Img2ImgTab(GenerateTab):
             "source_image": self.drop_box.path(),
             "source_adult": self._input_sidecar_adult(),
         }
-
-    def generate(self):
-        if not self.drop_box.path():
-            self.message.emit("請先選擇輸入圖片")
-            return
-        super().generate()
 
     def _default_state(self):
         state = super()._default_state()

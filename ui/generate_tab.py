@@ -1,4 +1,5 @@
 import json
+import random
 from pathlib import Path
 
 import qtawesome as qta
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.sidecar import write_sidecar
+from core.translator import Translator
 from core.workflow_runner import WorkflowRunner
 from ui.widgets import ImagePreview, LabeledSlider, ThumbStrip
 from ui.workers import FunctionWorker, GenerateWorker
@@ -35,6 +37,15 @@ FALLBACK_OBJECT_INFO = {
     "sampler_name": ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "ddim"],
     "scheduler": ["normal", "karras", "exponential", "sgm_uniform", "simple"],
 }
+
+
+def lora_fits(lora, is_xl):
+    name = str((lora or {}).get("name") if isinstance(lora, dict) else lora or "").lower()
+    if "sdxl" in name or "pony" in name or "illustrious" in name:
+        return is_xl
+    if "sd15" in name or "sd_15" in name:
+        return not is_xl
+    return True
 
 
 class GenerateTab(QWidget):
@@ -47,8 +58,9 @@ class GenerateTab(QWidget):
 
     workflow_name = "txt2img"
     tab_key = "txt2img"
-    default_preset = "512×768"
+    default_preset = "512?768"
     auto_upscale_supported = False
+    supports_styles = False
 
     def __init__(self, client_getter, workflows_dir, settings, adult_getter, parent=None):
         super().__init__(parent)
@@ -63,6 +75,11 @@ class GenerateTab(QWidget):
         self._interrupted = False
         self._last_seed = None
         self._upscale_workers = set()
+        self.translator = Translator()
+        self._style_queue = []
+        self._style_active = False
+        self._style_total = 0
+        self._style_done = 0
         self._build()
         self._restore_state()
         QTimer.singleShot(0, self.reload_models)
@@ -137,13 +154,18 @@ class GenerateTab(QWidget):
         left.addStretch(1)
 
         buttons = QHBoxLayout()
-        self.generate_button = QPushButton(qta.icon("mdi6.play"), "生成")
+        self.generate_button = QPushButton(qta.icon("mdi6.play"), "產生")
         self.generate_button.setDefault(True)
         self.generate_button.clicked.connect(self.generate)
-        self.interrupt_button = QPushButton(qta.icon("mdi6.stop"), "中斷")
+        self.styles_button = QPushButton(qta.icon("mdi6.palette-swatch"), "全模型批次")
+        self.styles_button.setToolTip("用所有 checkpoint 各產一張（與 TG /styles 相同）")
+        self.styles_button.clicked.connect(self.generate_styles)
+        self.styles_button.setVisible(self.supports_styles)
+        self.interrupt_button = QPushButton(qta.icon("mdi6.stop"), "中止")
         self.interrupt_button.setEnabled(False)
         self.interrupt_button.clicked.connect(self.interrupt)
         buttons.addWidget(self.generate_button, 2)
+        buttons.addWidget(self.styles_button, 1)
         buttons.addWidget(self.interrupt_button, 1)
         left.addLayout(buttons)
 
@@ -610,10 +632,86 @@ class GenerateTab(QWidget):
         self.interrupt()
         return worker.wait(int(timeout_ms))
 
+    def _all_checkpoints(self):
+        names = self.client_getter()._get("/models/checkpoints")
+        seen = set()
+        result = []
+        for name in names or []:
+            base = str(name).rsplit("/", 1)[-1]
+            key = base.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append(name)
+        return result
+
+    @staticmethod
+    def _style_jobs(base, models, seed):
+        jobs = []
+        for ckpt in models:
+            is_xl = ("xl" in ckpt.lower()) or ("pony" in ckpt.lower())
+            values = dict(base)
+            values["ckpt"] = ckpt
+            values["seed"] = seed
+            if is_xl:
+                values["width"], values["height"] = 832, 1216
+            else:
+                values["width"], values["height"] = 512, 768
+            values["loras"] = [
+                lora for lora in (base.get("loras") or []) if lora_fits(lora, is_xl)
+            ]
+            jobs.append(values)
+        return jobs
+
+    def generate_styles(self):
+        if not self.supports_styles:
+            return
+        if self._worker is not None:
+            self.message.emit("正在產生中，請先等待或中止")
+            return
+        base = self._values()
+        if base["width"] % 8 or base["height"] % 8:
+            self.message.emit("寬高必須是 8 的倍數")
+            return
+        if not base["positive"].strip():
+            self.message.emit("請提供提示詞")
+            return
+        try:
+            models = self._all_checkpoints()
+        except Exception as exc:
+            self.message.emit(f"讀取模型失敗：{exc}")
+            return
+        if not models:
+            self.message.emit("ComfyUI 沒有可用的 checkpoint")
+            return
+        seed = base["seed"]
+        if seed in (None, -1):
+            seed = random.randint(0, 2**32 - 1)
+        jobs = self._style_jobs(base, models, seed)
+        self.settings.set_tab(self.tab_key, base)
+        try:
+            self.settings.save()
+        except OSError:
+            pass
+        self._style_queue = jobs
+        self._style_active = True
+        self._style_total = len(jobs)
+        self._style_done = 0
+        self._remaining = len(jobs)
+        self._interrupted = False
+        self.results = []
+        self.thumbs.clear()
+        self._adult_by_path = {}
+        self.preview.clear_image()
+        self.message.emit(f"全模型批次：{len(jobs)} 個模型，seed {seed}")
+        self._start_next()
+
     def generate(self):
         if self._worker is not None:
-            self.message.emit("正在生成中，請先等待或按中斷")
+            self.message.emit("正在產生中，請先等待或中止")
             return
+        self._style_queue = []
+        self._style_active = False
         values = self._values()
         if values["width"] % 8 or values["height"] % 8:
             self.message.emit("寬、高必須是 8 的倍數")
@@ -638,9 +736,12 @@ class GenerateTab(QWidget):
         self._start_next()
 
     def _start_next(self):
-        values = self._values()
+        if self._style_queue:
+            values = self._style_queue.pop(0)
+        else:
+            values = self._values()
         if values["width"] % 8 or values["height"] % 8:
-            self.message.emit("寬、高必須是 8 的倍數")
+            self.message.emit("寬高必須是 8 的倍數")
             self._finish_batch()
             return
         adult = bool(self.adult_getter())
@@ -653,9 +754,12 @@ class GenerateTab(QWidget):
             adult_mode=output_adult,
             parent=self,
             extra_sidecar=self._sidecar_meta(),
+            settings=self.settings,
+            translator=self.translator,
         )
         worker.progress.connect(self.progress_signal)
         worker.preview.connect(self.preview.set_image)
+        worker.notice.connect(self.message.emit)
         worker.finished_ok.connect(self._run_ok)
         worker.failed.connect(self._run_failed)
         worker.finished.connect(lambda w=worker: self._worker_finished(w))
@@ -673,7 +777,14 @@ class GenerateTab(QWidget):
             self.thumbs.add_image(path)
         if paths:
             self.preview.set_image(paths[-1])
-        if getattr(self, "auto_upscale_check", None) is not None and self.auto_upscale_check.isChecked():
+        if self._style_active and paths:
+            self._style_done += 1
+            self.message.emit(f"[{self._style_done}/{self._style_total}] 完成：{Path(paths[-1]).name}")
+        if (
+            not self._style_active
+            and getattr(self, "auto_upscale_check", None) is not None
+            and self.auto_upscale_check.isChecked()
+        ):
             ratio = float(self.auto_upscale_combo.currentData() or 2.0)
             for path in paths:
                 self._upscale_path(path, ratio)
@@ -684,6 +795,7 @@ class GenerateTab(QWidget):
 
     def _run_failed(self, text):
         self._remaining = 1
+        self._style_queue.clear()
         self.message.emit(text)
 
     def _worker_finished(self, worker=None):
@@ -693,10 +805,16 @@ class GenerateTab(QWidget):
         self._finish_batch()
 
     def _finish_batch(self):
+        if self._style_active:
+            self.message.emit(f"全模型批次完成：{self._style_done}/{self._style_total} 張")
+        self._style_active = False
+        self._style_queue = []
         self._set_busy(False)
 
     def _set_busy(self, busy):
         self.generate_button.setEnabled(not busy)
+        if hasattr(self, "styles_button"):
+            self.styles_button.setEnabled(not busy)
         self.interrupt_button.setEnabled(busy)
         self.busy_changed.emit(busy)
 
@@ -705,6 +823,7 @@ class GenerateTab(QWidget):
             return
         self._interrupted = True
         self._remaining = 0
+        self._style_queue = []
         self.message.emit("正在中斷…")
         self._worker.request_interrupt()
 

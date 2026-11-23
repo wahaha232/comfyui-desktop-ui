@@ -16,3 +16,9 @@ config.local.json
 
 # 批次執行鎖
 .batch.lock
+
+# 打包輸出
+build/
+dist/
+*.spec
+ComfyUI_DesktopUI.exe

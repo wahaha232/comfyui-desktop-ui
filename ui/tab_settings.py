@@ -3,6 +3,7 @@ from pathlib import Path
 from PySide6.QtCore import QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -52,6 +53,10 @@ class SettingsTab(QWidget):
             self.theme_combo.setCurrentIndex(self._theme_keys.index(current))
         form.addRow("外觀主題", self.theme_combo)
 
+        self.translate_check = QCheckBox("自動翻譯中文提示詞（需網路）")
+        self.translate_check.setChecked(bool(settings.get("auto_translate", True)))
+        form.addRow("翻譯", self.translate_check)
+
         layout.addLayout(form)
 
         buttons = QHBoxLayout()
@@ -96,6 +101,7 @@ class SettingsTab(QWidget):
             self.url_edit.setText(url)
         self.settings.set("comfy_url", url)
         self.settings.set("output_dir", self.output_edit.text().strip())
+        self.settings.set("auto_translate", self.translate_check.isChecked())
         self.settings.save()
         if url != old_url:
             self.comfy_url_changed.emit(url)

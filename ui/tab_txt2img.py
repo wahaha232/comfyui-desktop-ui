@@ -6,3 +6,4 @@ class Txt2ImgTab(GenerateTab):
     tab_key = "txt2img"
     default_preset = "512×768"
     auto_upscale_supported = True
+    supports_styles = True

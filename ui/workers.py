@@ -51,14 +51,27 @@ class GenerateWorker(QThread):
     preview = Signal(QImage)
     finished_ok = Signal(list)
     failed = Signal(str)
+    notice = Signal(str)
 
-    def __init__(self, runner, name, values, adult_mode=False, parent=None, extra_sidecar=None):
+    def __init__(
+        self,
+        runner,
+        name,
+        values,
+        adult_mode=False,
+        parent=None,
+        extra_sidecar=None,
+        settings=None,
+        translator=None,
+    ):
         super().__init__(parent)
         self.runner = runner
         self.name = name
         self.values = dict(values or {})
         self.adult_mode = bool(adult_mode)
         self.extra_sidecar = dict(extra_sidecar or {})
+        self.settings = settings
+        self.translator = translator
         self._interrupting = False
 
     def current_seed(self):
@@ -80,6 +93,19 @@ class GenerateWorker(QThread):
             self._interrupting = False
 
     def run(self):
+        if self.translator is not None:
+            auto = True
+            if self.settings is not None:
+                auto = bool(self.settings.get("auto_translate", True))
+            if auto:
+                original = str(self.values.get("positive") or "")
+                if self.translator.needed(original):
+                    translated = self.translator.translate(original)
+                    if translated:
+                        self.values["positive"] = translated
+                        self.notice.emit(f"已自動翻譯提示詞：{translated[:300]}")
+                    else:
+                        self.notice.emit("提示詞翻譯失敗，改用原文。")
         seed = self.values.get("seed", -1)
         try:
             seed = int(seed)

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from core.comfy_client import ComfyClient
 from core.comfy_process import ComfyProcess
+from core.paths import resource_dir, user_dir
 from core.settings import Settings
 from ui.tab_faceswap_image import FaceSwapImageTab
 from ui.tab_faceswap_video import FaceSwapVideoTab
@@ -29,7 +30,8 @@ from ui.queue_panel import QueuePanel
 from ui.widgets import ProgressBar
 from ui.workers import FunctionWorker, StatsWorker
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+BASE_DIR = resource_dir()
+USER_DIR = user_dir()
 
 ERROR_HINTS = ("沒有回應", "錯誤", "失敗", "不存在", "逾時", "不能", "必須")
 
@@ -42,7 +44,7 @@ class MainWindow(QMainWindow):
         self.app = app
         self.settings = settings or Settings()
         self.base_dir = BASE_DIR
-        self.logs_dir = self.base_dir / "logs"
+        self.logs_dir = USER_DIR / "logs"
         self.client = self._make_client()
         self.process = ComfyProcess(
             self.settings.get("comfy_root", r"G:\ComfyUI"),
@@ -87,7 +89,7 @@ class MainWindow(QMainWindow):
     def _make_client(self):
         return ComfyClient(
             self.settings.get("comfy_url", "http://127.0.0.1:8188"),
-            self.settings.get("output_dir", str(self.base_dir / "output")),
+            self.settings.get("output_dir", str(USER_DIR / "output")),
             config=self.settings.values,
         )
 
@@ -122,8 +124,14 @@ class MainWindow(QMainWindow):
         self._set_connected(False)
         return bar
 
+    def _workflows_dir(self):
+        external = USER_DIR / "workflows"
+        if external.exists():
+            return external
+        return self.base_dir / "workflows"
+
     def _build_tabs(self):
-        workflows = self.base_dir / "workflows"
+        workflows = self._workflows_dir()
         adult_getter = lambda: self.adult_button.isChecked()
         self.txt2img_tab = Txt2ImgTab(
             lambda: self.client, workflows, self.settings, adult_getter
@@ -135,7 +143,7 @@ class MainWindow(QMainWindow):
         self.face_video_tab = FaceSwapVideoTab(self.settings)
         self.caption_tab = TaggerTab(lambda: self.client, workflows, self.settings)
         self.history_tab = HistoryTab(self.settings)
-        self.settings_tab = SettingsTab(self.settings, self.base_dir)
+        self.settings_tab = SettingsTab(self.settings, USER_DIR)
         self.tabs.addTab(self.txt2img_tab, qta.icon("mdi6.image"), "文生圖")
         self.tabs.addTab(self.img2img_tab, qta.icon("mdi6.image"), "圖生圖")
         self.tabs.addTab(self.face_image_tab, "換臉-圖片")

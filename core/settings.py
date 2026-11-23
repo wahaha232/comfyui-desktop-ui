@@ -2,7 +2,9 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+from core.paths import resource_dir, user_dir
+
+BASE_DIR = resource_dir()
 
 
 def _read_json(path):
@@ -44,8 +46,10 @@ def _diff(base, data):
 
 class Settings:
     def __init__(self, base_path=None, local_path=None):
-        self.base_path = Path(base_path or BASE_DIR / "config.json")
-        self.local_path = Path(local_path or BASE_DIR / "config.local.json")
+        user_config = user_dir() / "config.json"
+        default_base = user_config if user_config.exists() else BASE_DIR / "config.json"
+        self.base_path = Path(base_path or default_base)
+        self.local_path = Path(local_path or user_dir() / "config.local.json")
         self._base = {}
         self.values = {}
         self.load()

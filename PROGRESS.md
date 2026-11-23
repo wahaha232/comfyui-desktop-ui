@@ -7,14 +7,22 @@
 ## 目前狀態
 
 - 目前階段：批次完成（8/8：S2.1 ✅、S4 ✅、S3 ✅、S5-1 ✅、S5-2 ✅、S5-3 ✅、S5-4 ✅、S5-5 ✅，待使用者實機驗收）
-- 最後更新：2026-11-23 21:00
-- 最後一次 commit：S5-5（見 git log）
+- 最後更新：2026-11-23 22:45
+- 最後一次 commit：UI/TG 一致化與 EXE 打包（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 使用者實機驗收 docs/reports/批次執行報告_20261123.md 的 👀 清單（程式內影片播放、FaceFusion 內容檢查、Telegram Bot 實操作、外觀）
-2. 有問題再按報告的問題清單處理
-3. 每步結束更新 PROGRESS.md 與 docs/reports/批次執行報告_20261123.md 並 commit＋push
+1. 實機驗收新版 EXE（全模型批次、傳圖即生圖、中文自動翻譯）與 TG Bot 新功能
+2. 使用者實機驗收 docs/reports/批次執行報告_20261123.md 的 👀 清單（程式內影片播放、FaceFusion 內容檢查、Telegram Bot 實操作、外觀）
+3. 有問題再按報告的問題清單處理
+
+## 2026-11-23 22:45 UI/TG 一致化與 EXE 打包
+
+- 全模型批次：Txt2ImgTab 新增「全模型批次」，列出所有 checkpoint（含 v2-1），SDXL 用 832×1216、其餘 512×768，共用 seed，LoRA 依模型相容性過濾，對齊 TG `/styles`。
+- 圖生圖：提示詞空白時自動套用 `img2img_default_prompt`；合併重複的 `generate()`，恢復 inpaint 的輸入圖/遮罩驗證。
+- 自動翻譯：新增 `core/translator.py`，CJK 提示詞於背景下翻譯（`auto_translate`，設定頁可關）。
+- 打包：新增 `core/paths.py` 區分打包資源與使用者資料（config.local.json/logs/output 留在 EXE 目錄）；PyInstaller onefile 產出 `ComfyUI_DesktopUI.exe`。
+- 驗證：`_temp/ui_consistency_test.py` 19/19 PASS；S2 offscreen PASS；EXE offscreen 啟動 OK。
 
 ## 批次執行（開始 2026-11-23 18:00）
 

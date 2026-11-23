@@ -7,5 +7,7 @@
   "output_dir": "G:\\ComfyUI\\desktop_ui\\output",
   "exclude_models": ["v2-1_768-ema-pruned.ckpt"],
   "adult_mode": false,
-  "adult_models": ["erosmixSFWNSFW*", "bigASP*", "NSFW_*", "POV_*"]
+  "adult_models": ["erosmixSFWNSFW*", "bigASP*", "NSFW_*", "POV_*"],
+  "auto_translate": true,
+  "img2img_default_prompt": "best quality, detailed, sharp focus, high resolution"
 }
