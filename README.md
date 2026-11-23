@@ -2,10 +2,16 @@
 
 用 PySide6 製作的 ComfyUI 桌面程式，連線本機 ComfyUI（127.0.0.1:8188）。
 
-- 功能：文生圖、圖生圖、反推提示詞（WD14）、換臉（FaceFusion，圖片和影片）
+- 功能：文生圖、圖生圖、反推提示詞（WD14）、換臉（ComfyUI FaceSwapONNX / FaceFusion，圖片和影片）
 - 部署位置：家裡電腦 `G:\ComfyUI\desktop_ui`（本倉庫直接 clone 到這裡）
 - 執行環境：`G:\ComfyUI\desktop_ui\.venv`；**所有相關檔案只安裝在 G:\ComfyUI 底下**
 - 開發方式：Kilo（DeepSeek）只在離峰時段開發，進度記錄在 `PROGRESS.md`
+
+## 近期功能
+
+- 換臉雙引擎：ComfyUI `FaceSwapONNX`（`hyperswap_1a_256`，256px）與 FaceFusion（含內容檢查）；圖片支援來源/目標/原圖/結果清除、縮圖預覽、轉換進度條。
+- 其他：全模型批次、圖生圖預設提示詞、中文提示詞自動翻譯、`ComfyUI_DesktopUI.exe` 打包。
+- ComfyUI 自訂節點原始碼：`custom_nodes/comfyui_faceswap_onnx/`（模型需自行下載，見該目錄 README）。
 
 ## 家裡電腦第一次設定
 
