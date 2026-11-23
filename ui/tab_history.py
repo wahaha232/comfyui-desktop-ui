@@ -28,6 +28,7 @@ KIND_NAMES = {
     "txt2img": "文生圖",
     "img2img": "圖生圖",
     "inpaint": "圖生圖",
+    "upscale": "放大",
     "faceswap_image": "換臉",
     "faceswap_video": "換臉",
 }

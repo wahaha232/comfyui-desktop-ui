@@ -1,0 +1,8 @@
+{
+  "fields": {
+    "image": "1.inputs.image",
+    "model_name": "2.inputs.model_name",
+    "scale_by": "4.inputs.scale_by"
+  },
+  "output_node": "5"
+}

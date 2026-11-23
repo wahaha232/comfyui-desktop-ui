@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.sidecar import write_sidecar
 from core.workflow_runner import WorkflowRunner
 from ui.widgets import ImagePreview, LabeledSlider, ThumbStrip
 from ui.workers import FunctionWorker, GenerateWorker
@@ -46,6 +48,7 @@ class GenerateTab(QWidget):
     workflow_name = "txt2img"
     tab_key = "txt2img"
     default_preset = "512×768"
+    auto_upscale_supported = False
 
     def __init__(self, client_getter, workflows_dir, settings, adult_getter, parent=None):
         super().__init__(parent)
@@ -59,6 +62,7 @@ class GenerateTab(QWidget):
         self._remaining = 0
         self._interrupted = False
         self._last_seed = None
+        self._upscale_workers = set()
         self._build()
         self._restore_state()
         QTimer.singleShot(0, self.reload_models)
@@ -110,6 +114,18 @@ class GenerateTab(QWidget):
         left.addWidget(self._size_group())
         left.addLayout(self._seed_row())
         left.addLayout(self._count_row())
+        if self.auto_upscale_supported:
+            auto_row = QHBoxLayout()
+            self.auto_upscale_check = QCheckBox("生成後自動放大")
+            self.auto_upscale_check.setChecked(False)
+            self.auto_upscale_combo = QComboBox()
+            for ratio in (1.5, 2.0, 4.0):
+                self.auto_upscale_combo.addItem(f"{ratio:g} 倍", ratio)
+            self.auto_upscale_combo.setCurrentIndex(1)
+            auto_row.addWidget(self.auto_upscale_check)
+            auto_row.addWidget(self.auto_upscale_combo)
+            auto_row.addStretch(1)
+            left.addLayout(auto_row)
 
         self.loras_layout = QVBoxLayout()
         left.addLayout(self.loras_layout)
@@ -432,10 +448,19 @@ class GenerateTab(QWidget):
         self.to_face_button.clicked.connect(self._send_face)
         to_caption = QPushButton("反推")
         to_caption.clicked.connect(self._send_caption)
+        self.upscale_button = QPushButton("放大")
+        menu = QMenu(self)
+        for ratio in (1.5, 2.0, 4.0):
+            action = menu.addAction(f"{ratio:g} 倍")
+            action.triggered.connect(
+                lambda _checked=False, value=ratio: self._upscale_current(value)
+            )
+        self.upscale_button.setMenu(menu)
         row.addWidget(open_button)
         row.addWidget(self.to_img2img_button)
         row.addWidget(self.to_face_button)
         row.addWidget(to_caption)
+        row.addWidget(self.upscale_button)
         return row
 
     def _reuse_seed(self):
@@ -648,6 +673,10 @@ class GenerateTab(QWidget):
             self.thumbs.add_image(path)
         if paths:
             self.preview.set_image(paths[-1])
+        if getattr(self, "auto_upscale_check", None) is not None and self.auto_upscale_check.isChecked():
+            ratio = float(self.auto_upscale_combo.currentData() or 2.0)
+            for path in paths:
+                self._upscale_path(path, ratio)
         self._remaining -= 1
         if self._remaining > 0 and not self._interrupted:
             self._worker = None
@@ -699,6 +728,56 @@ class GenerateTab(QWidget):
     def _current_path(self):
         item = self.thumbs.currentItem()
         return item.data(Qt.UserRole) if item else None
+
+    def _upscale_current(self, ratio):
+        path = self._current_path()
+        if not path:
+            self.message.emit("請先選一張結果")
+            return
+        self._upscale_path(path, ratio)
+
+    def _upscale_path(self, path, ratio):
+        source = path
+        adult = bool(self._adult_by_path.get(path, self._output_adult(bool(self.adult_getter()))))
+        runner = WorkflowRunner(self.client_getter(), self.workflows_dir)
+
+        def task():
+            outputs = runner.run(
+                "upscale",
+                {"image": source, "scale_by": float(ratio) / 4.0},
+                adult_mode=False,
+            )
+            return outputs[0] if outputs else ""
+
+        worker = FunctionWorker(task, self)
+        worker.result.connect(
+            lambda out, src=source, r=ratio, ad=adult: self._upscale_done(out, src, r, ad)
+        )
+        worker.error.connect(lambda text: self.message.emit(f"放大失敗：{text}"))
+        worker.finished.connect(lambda w=worker: self._upscale_workers.discard(w))
+        worker.finished.connect(worker.deleteLater)
+        self._upscale_workers.add(worker)
+        self.message.emit(f"放大 {ratio:g} 倍中…")
+        worker.start()
+
+    def _upscale_done(self, path, source, ratio, adult):
+        if not path:
+            self.message.emit("放大失敗：沒有輸出")
+            return
+        write_sidecar(
+            path,
+            {
+                "workflow": "upscale",
+                "adult": adult,
+                "params": {"image": source, "scale_by": float(ratio) / 4.0, "ratio": ratio},
+                "images": [str(path)],
+            },
+        )
+        self.results.append(path)
+        self._adult_by_path[path] = adult
+        self.thumbs.add_image(path)
+        self.preview.set_image(path)
+        self.message.emit(f"已放大 {ratio:g} 倍：{Path(path).name}")
 
     def _open_folder(self):
         path = self._current_path()
