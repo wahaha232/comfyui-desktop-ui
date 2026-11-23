@@ -13,8 +13,23 @@
 git clone https://github.com/wahaha232/comfyui-desktop-ui G:\ComfyUI\desktop_ui
 ```
 
-接著依序把提示詞交給 Kilo（離峰時段）：E1E2 → S1 → S2 → S4 → S3 → S5-1～S5-5。
-S1 完成後照 `docs/S1_驗收清單.md` 檢查。
+接著照下方「給 Kilo 的啟動指令」依序進行。
+
+## 給 Kilo 的啟動指令（每次開一個新對話，只在離峰時段）
+
+Kilo 會自己讀提示詞檔、共用規則和 PROGRESS.md，不用複製貼上。
+
+| 次序 | 跟 Kilo 說 |
+|---|---|
+| 1 | 讀 G:\ComfyUI\desktop_ui\docs\E1E2_環境準備提示詞.md，執行裡面 text 區塊的任務 |
+| 2 | 讀 G:\ComfyUI\desktop_ui\docs\S1_提示詞.md，執行裡面 text 區塊的任務 |
+| — | （你照 docs/S1_驗收清單.md 檢查） |
+| 3 | 讀 G:\ComfyUI\desktop_ui\docs\S2_提示詞.md，執行裡面 text 區塊的任務 |
+| 4 | 讀 G:\ComfyUI\desktop_ui\docs\S4_提示詞.md，執行裡面 text 區塊的任務 |
+| 5 | 讀 G:\ComfyUI\desktop_ui\docs\S3_提示詞.md，執行裡面 text 區塊的任務 |
+| 6～10 | 讀 G:\ComfyUI\desktop_ui\docs\S5_提示詞.md，只執行 S5-1 的 text 區塊任務（之後依序 S5-2～S5-5） |
+
+同一階段沒做完、跨時段接續時，也是同一句話；Kilo 會從 PROGRESS.md 的「下一步」接著做。
 
 ## 文件
 
@@ -23,6 +38,7 @@ S1 完成後照 `docs/S1_驗收清單.md` 檢查。
 | `PROGRESS.md` | 進度與下一步（Kilo 每次開工先讀這份） |
 | `docs/開發規格_v1.md` | 開發規格、各階段提示詞、時段規則 |
 | `docs/E1E2_環境準備提示詞.md` | 開發前環境準備（WD14 Tagger、.venv） |
+| `docs/S1_提示詞.md` | S1：核心層（工作流抽取、comfy_client、runner） |
 | `docs/S1_驗收清單.md` | S1 完成後的檢查項目 |
 | `docs/S2_提示詞.md` | S2：主視窗、文生圖、圖生圖、成人模式（qt-material 主題＋QtAwesome 圖示） |
 | `docs/S3_提示詞.md` | S3：換臉（FaceFusion，圖片和影片） |
