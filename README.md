@@ -23,5 +23,6 @@ git clone https://github.com/wahaha232/comfyui-desktop-ui G:\ComfyUI\desktop_ui
 | `docs/開發規格_v1.md` | 開發規格、各階段提示詞、時段規則 |
 | `docs/E1E2_環境準備提示詞.md` | 開發前環境準備（WD14 Tagger、.venv） |
 | `docs/S1_驗收清單.md` | S1 完成後的檢查項目 |
+| `docs/S2_提示詞.md` | S2：主視窗、文生圖、圖生圖、成人模式（qt-material 主題＋QtAwesome 圖示） |
 | `docs/功能需求.md` | 完整功能清單與優先度 |
 | `docs/開源套用對照.md` | 各功能對應的開源資源 |
