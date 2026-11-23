@@ -6,14 +6,14 @@
 
 ## 目前狀態
 
-- 目前階段：批次執行中（S2.1 ✅、S4 ✅、S3 ✅、S5-1 ✅、S5-2 ✅、S5-3 ✅、S5-4 ✅，下一步 S5-5）
-- 最後更新：2026-11-23 20:52
-- 最後一次 commit：S5-4（見 git log）
+- 目前階段：批次完成（8/8：S2.1 ✅、S4 ✅、S3 ✅、S5-1 ✅、S5-2 ✅、S5-3 ✅、S5-4 ✅、S5-5 ✅，待使用者實機驗收）
+- 最後更新：2026-11-23 21:00
+- 最後一次 commit：S5-5（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 執行 docs/S5_提示詞.md 的 S5-5 text 區塊（放大；先確認 RealESRGAN_x4plus.pth，目前 models\upscale_models 是空的）
-2. S5 全部完成後做整批回歸
+1. 使用者實機驗收 docs/reports/批次執行報告_20261123.md 的 👀 清單（程式內影片播放、FaceFusion 內容檢查、Telegram Bot 實操作、外觀）
+2. 有問題再按報告的問題清單處理
 3. 每步結束更新 PROGRESS.md 與 docs/reports/批次執行報告_20261123.md 並 commit＋push
 
 ## 批次執行（開始 2026-11-23 18:00）
@@ -27,9 +27,9 @@
 | S5-2 | ✅ 20:13～20:20 |
 | S5-3 | ✅ 20:21～20:29 |
 | S5-4 | ✅ 20:41～20:52 |
-| S5-5 | ⬜ |
+| S5-5 | ✅ 20:53～20:59 |
 
-- 下一個：S5-5（docs\S5_提示詞.md）
+- 下一個：無（批次完成，等實機驗收）
 
 ## 階段進度
 
@@ -41,7 +41,7 @@
 | S2 文生圖 / 圖生圖 / 成人模式 | ✅ 完成 2026-11-23（S2.1 修正完成） | 程式＋實機驗收全部通過（A1～A3、B1～B5、C1～C7、D1～D2）；S2.1：TEMP 指到 G:、adult 經圖生圖保留、關窗確認＋中斷、太早中斷有效；23 項自動驗收＋中斷隔離回歸全 PASS |
 | S3 換臉（FaceFusion） | ✅ 完成 2026-11-23 | 圖片／影片換臉分頁＋facefusion_runner；15 項自動驗收全 PASS（多臉指定編號 1 只換第二張、影片 4 秒成品有 flac 音軌、取消後無殘留程序、adult 圖被拒絕、GPU 71～96%）；程式內播放與實際 Telegram 由使用者確認 |
 | S4 反推 | ✅ 完成 2026-11-23 | WD14 Tagger 分頁＋run_text；10 項自動驗收全 PASS（首次 5.3 秒、第二次 0.21 秒；門檻 0.9 標籤 36→3；排除標籤有效；送到文生圖生成後反推有 25 個共同標籤） |
-| S5 P1 功能 | 🟡 進行中（S5-1 ✅、S5-2 ✅、S5-3 ✅、S5-4 ✅） | S5-1：歷史分頁（背景掃描、縮圖快取、分頁、篩選、還原、回收筒刪除、內嵌 prompt）；S5-2：佇列面板（2 秒更新、本程式任務才可刪）＋文生圖/圖生圖預設組（存 config.local.json presets） |
+| S5 P1 功能 | ✅ 完成 2026-11-23（S5-1～S5-5 全部） | S5-1：歷史分頁（背景掃描、縮圖快取、分頁、篩選、還原、回收筒刪除、內嵌 prompt）；S5-2：佇列面板（2 秒更新、本程式任務才可刪）＋文生圖/圖生圖預設組（存 config.local.json presets） |
 
 狀態：⬜ 未開始、🟡 進行中、✅ 完成、⛔ 卡住
 
@@ -89,6 +89,9 @@
 - S5-4 遮罩：`ui\widgets.MaskCanvas`（Grayscale8 遮罩＋ARGB 紅色覆蓋層；筆刷 5～200、橡皮擦、清除、反轉、滾輪縮放 0.05～12、空白鍵或中鍵平移；匯出跟原圖同尺寸黑白 PNG，白=重繪）；遮罩存到 `output_dir\.masks\mask_<時間>.png`，用 /upload/image 上傳、LoadImageMask(channel=red) 讀取
 - S5-4 圖生圖分頁：勾「局部重繪」顯示畫布；generate 前檢查有圖＆有遮罩；workflow_name 切成 inpaint、width/height 設成遮罩(原圖)尺寸；sidecar 的 params 會記 mask_image；history 把 inpaint 歸類成「圖生圖」
 - S5-4 實測（`G:\ComfyUI\_temp\s5_4_test.py` 14 項全 PASS）：畫筆/大小/反轉/清除/縮放/平移；832×1216 畫 100 筆 0.02 秒、匯出 0.007 秒；實際 inpaint 只塗左上區域→外側 PSNR 31.94 dB、塗抹區 18.03 dB；反轉遮罩後外側 6.91 dB（整張都變）；ffmpeg 的 psnr 統計要 `-v info` 才看得到（-v error 會沒有）
+- S5-5 放大：`workflows\upscale.json`＋map（1 LoadImage、2 UpscaleModelLoader(RealESRGAN_x4plus.pth)、3 ImageUpscaleWithModel、4 ImageScaleBy(lanczos, scale_by)、5 SaveImage(desktop_ui_upscaled)）；倍率換算 scale_by=倍率/4（模型固定 x4）；RealESRGAN_x4plus.pth 來自 extra_model_paths 的共享路徑 G:/stable-diffusion-webui/models/RealESRGAN（/models/upscale_models 查得到）
+- S5-5 UI：結果按鈕列「放大」選單 1.5/2/4（對目前大圖）；文生圖左側「生成後自動放大」勾選＋倍率（預設關、2 倍）；放大結果 sidecar workflow=upscale（adult 沿用來源），history 會列在「其他」
+- S5-5 實測（`G:\ComfyUI\_temp\s5_5_test.py` 12 項全 PASS）：手動 2 倍 512×768→1024×1536、自動放大也 1024×1536；參數錯（model_name 不存在）回「ComfyUI 工作流錯誤：節點 2…值不在清單中」且 ComfyUI 仍 200；檔案不存在會顯示「放大失敗…」不會當掉；4 倍（1024×1536→4096×6144）在這台 12GB VRAM 直接成功，沒有觸發 OOM
 - S4 WD14Tagger|pysssss 實測欄位：image（IMAGE，必填）、model（下拉，預設 `wd-v1-4-moat-tagger-v2`，共 11 個 v3/v2 模型）、threshold（FLOAT 預設 0.35，0～1 步 0.05）、character_threshold（0.85）、replace_underscore（false）、trailing_comma（false）、exclude_tags（STRING 空字串）；`output`=["STRING"]、`output_node`=true
 - S4 /history 的 WD14 文字在 `outputs["2"]["tags"][0]`（範例：`1girl, solo, long_hair, ...`）；`WorkflowRunner.run_text(name, values)` 取這裡的文字
 - S4 標籤模型位置：`G:\ComfyUI\ComfyUI\custom_nodes\ComfyUI-WD14-Tagger\models\wd-v1-4-moat-tagger-v2.onnx`（326,197,340 bytes），同資料夾另有 `selected_tags.csv`（253,906 bytes，另複製一份 `wd-v1-4-moat-tagger-v2.csv`）；都在 G: 底下
@@ -116,6 +119,8 @@
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
 
+- 2026-11-23 21:00 批次 8/8 完成（S2.1、S4、S3、S5-1～S5-5），報告 docs/reports/批次執行報告_20261123.md；各步自動驗收合計 115 項全 PASS
+- 2026-11-23 20:53～20:59 S5-5 完成：新增 `workflows\upscale.json`＋map、結果列「放大」1.5/2/4、文生圖「生成後自動放大」；12 項自動驗收全 PASS（2 倍、自動、錯誤訊息、4 倍成功）
 - 2026-11-23 20:41～20:52 S5-4 完成：新增 `workflows\inpaint.json`＋map、`ui\widgets.MaskCanvas`，圖生圖加「局部重繪」切換（筆刷/橡皮擦/清除/反轉/縮放/平移）；14 項自動驗收全 PASS
 - 2026-11-23 20:21～20:29 S5-3 完成：`GenerateTab` 加 LoRA 列（開關/清單/權重/刪除）、`workflow_runner._apply_loras` 動態插入 LoraLoader 鏈；14 項自動驗收全 PASS
 - 2026-11-23 20:13～20:20 S5-2 完成：新增 `ui\queue_panel.py`（右側 Dock 佇列面板）＋`ui\widgets.ClickableLabel`（佇列標籤可點）＋`GenerateTab` 預設組（存 config.local.json presets）；main_window 接上 Dock 與 Signal；11 項自動驗收全 PASS
