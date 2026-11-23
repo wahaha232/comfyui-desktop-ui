@@ -6,14 +6,14 @@
 
 ## 目前狀態
 
-- 目前階段：批次執行中（S2.1 ✅、S4 ✅、S3 ✅、S5-1 ✅、S5-2 ✅，下一步 S5-3）
-- 最後更新：2026-11-23 20:20
-- 最後一次 commit：S5-2（見 git log）
+- 目前階段：批次執行中（S2.1 ✅、S4 ✅、S3 ✅、S5-1 ✅、S5-2 ✅、S5-3 ✅，下一步 S5-4）
+- 最後更新：2026-11-23 20:29
+- 最後一次 commit：S5-3（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 執行 docs/S5_提示詞.md 的 S5-3 text 區塊（LoRA 疊加）
-2. 之後依序 S5-4、S5-5
+1. 執行 docs/S5_提示詞.md 的 S5-4 text 區塊（局部重繪＋遮罩畫筆）
+2. 之後 S5-5
 3. 每步結束更新 PROGRESS.md 與 docs/reports/批次執行報告_20261123.md 並 commit＋push
 
 ## 批次執行（開始 2026-11-23 18:00）
@@ -25,11 +25,11 @@
 | S3 | ✅ 18:37～19:45 |
 | S5-1 | ✅ 19:47～20:12 |
 | S5-2 | ✅ 20:13～20:20 |
-| S5-3 | ⬜ |
+| S5-3 | ✅ 20:21～20:29 |
 | S5-4 | ⬜ |
 | S5-5 | ⬜ |
 
-- 下一個：S5-3（docs\S5_提示詞.md）
+- 下一個：S5-4（docs\S5_提示詞.md）
 
 ## 階段進度
 
@@ -41,7 +41,7 @@
 | S2 文生圖 / 圖生圖 / 成人模式 | ✅ 完成 2026-11-23（S2.1 修正完成） | 程式＋實機驗收全部通過（A1～A3、B1～B5、C1～C7、D1～D2）；S2.1：TEMP 指到 G:、adult 經圖生圖保留、關窗確認＋中斷、太早中斷有效；23 項自動驗收＋中斷隔離回歸全 PASS |
 | S3 換臉（FaceFusion） | ✅ 完成 2026-11-23 | 圖片／影片換臉分頁＋facefusion_runner；15 項自動驗收全 PASS（多臉指定編號 1 只換第二張、影片 4 秒成品有 flac 音軌、取消後無殘留程序、adult 圖被拒絕、GPU 71～96%）；程式內播放與實際 Telegram 由使用者確認 |
 | S4 反推 | ✅ 完成 2026-11-23 | WD14 Tagger 分頁＋run_text；10 項自動驗收全 PASS（首次 5.3 秒、第二次 0.21 秒；門檻 0.9 標籤 36→3；排除標籤有效；送到文生圖生成後反推有 25 個共同標籤） |
-| S5 P1 功能 | 🟡 進行中（S5-1 ✅、S5-2 ✅） | S5-1：歷史分頁（背景掃描、縮圖快取、分頁、篩選、還原、回收筒刪除、內嵌 prompt）；S5-2：佇列面板（2 秒更新、本程式任務才可刪）＋文生圖/圖生圖預設組（存 config.local.json presets） |
+| S5 P1 功能 | 🟡 進行中（S5-1 ✅、S5-2 ✅、S5-3 ✅） | S5-1：歷史分頁（背景掃描、縮圖快取、分頁、篩選、還原、回收筒刪除、內嵌 prompt）；S5-2：佇列面板（2 秒更新、本程式任務才可刪）＋文生圖/圖生圖預設組（存 config.local.json presets） |
 
 狀態：⬜ 未開始、🟡 進行中、✅ 完成、⛔ 卡住
 
@@ -82,6 +82,9 @@
 - S5-2 刪除單筆/多筆用 `POST /queue {"delete": [pid...]}`（client 新增 `delete_queued(ids)`）；`clear_queue()` 保留原有的 /queue clear
 - S5-2 預設組：在 `GenerateTab`（文生圖、圖生圖共用）參數區上方加「預設組」下拉＋儲存/刪除；存在 config.local.json 的 `presets` → `presets[tab_key][名稱]`，內容就是 _values()＋size＋count（不含 adult）；套用走 `_apply_state`（模型會在載入清單後套用）＋圖生圖會帶 input_image
 - S5-2 實測（`G:\ComfyUI\_temp\s5_2_test.py` 11 項全 PASS）：3 筆本程式＋1 筆其他來源佇列，面板顯示 4 筆（1 執行中 3 等待）；中間那筆可刪；其他來源按鈕 disabled；清空後 Bot 任務保留；預設組存/讀/刪、寫進 config.local.json、圖生圖重繪幅度一併還原
+- S5-3 LoRA：`GenerateTab` 每列＝開關＋LoRA 下拉＋權重滑桿（-2～2，預設 1，model/clip 同值）＋刪除；清單用 list_models("loras", adult)；`_values()` 帶 `loras`（name/strength_model/strength_clip/enabled），reload_models 一次抓 checkpoints＋loras，sidecar 與預設組都會存 loras，`_apply_state` 會重建列
+- S5-3 workflow_runner：`_apply_loras` 動態把 CheckpointLoaderSimple 的 MODEL(0)/CLIP(1) 串上 LoraLoader 鏈（新節點 id 接在最大數字 id 後面），把其他節點原本指向 checkpoint 0/1 的連結改接最後一個 LoraLoader；VAE(2) 不動；enabled=false 的略過；不另存含 LoRA 的工作流
+- S5-3 實測（`G:\ComfyUI\_temp\s5_3_test.py` 14 項全 PASS）：0/1/2 個 LoRA 實際出圖；權重 0 與 1 framemd5 不同、有無 LoRA 不同；停用的不插節點；UI 開關/權重/還原/sidecar 都正確
 - S4 WD14Tagger|pysssss 實測欄位：image（IMAGE，必填）、model（下拉，預設 `wd-v1-4-moat-tagger-v2`，共 11 個 v3/v2 模型）、threshold（FLOAT 預設 0.35，0～1 步 0.05）、character_threshold（0.85）、replace_underscore（false）、trailing_comma（false）、exclude_tags（STRING 空字串）；`output`=["STRING"]、`output_node`=true
 - S4 /history 的 WD14 文字在 `outputs["2"]["tags"][0]`（範例：`1girl, solo, long_hair, ...`）；`WorkflowRunner.run_text(name, values)` 取這裡的文字
 - S4 標籤模型位置：`G:\ComfyUI\ComfyUI\custom_nodes\ComfyUI-WD14-Tagger\models\wd-v1-4-moat-tagger-v2.onnx`（326,197,340 bytes），同資料夾另有 `selected_tags.csv`（253,906 bytes，另複製一份 `wd-v1-4-moat-tagger-v2.csv`）；都在 G: 底下
@@ -109,6 +112,7 @@
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
 
+- 2026-11-23 20:21～20:29 S5-3 完成：`GenerateTab` 加 LoRA 列（開關/清單/權重/刪除）、`workflow_runner._apply_loras` 動態插入 LoraLoader 鏈；14 項自動驗收全 PASS
 - 2026-11-23 20:13～20:20 S5-2 完成：新增 `ui\queue_panel.py`（右側 Dock 佇列面板）＋`ui\widgets.ClickableLabel`（佇列標籤可點）＋`GenerateTab` 預設組（存 config.local.json presets）；main_window 接上 Dock 與 Signal；11 項自動驗收全 PASS
 - 2026-11-23 19:47～20:12 S5-1 歷史分頁完成：新增 `ui\tab_history.py`（背景掃描＋縮圖快取＋100 張分頁＋來源/日期/成人篩選＋詳情＋還原參數＋送到圖生圖/換臉/反推＋資源回收筒刪除＋拖入 PNG 讀內嵌 prompt），main_window 換掉歷史空白頁並接 Signal；16 項自動驗收全 PASS
 - 2026-11-23 18:37～19:45 S3 換臉完成：新增 `core\facefusion_runner.py`（swap／cancel／preview_frame／probe／strip_audio，解析 tqdm 進度）、`core\sidecar.py`、`ui\tab_faceswap_image.py`、`ui\tab_faceswap_video.py`；`ui\widgets.py` 加 SafeImageDropBox／VideoDropBox；main_window 接上「送到換臉」→ 目標圖、關窗一併處理換臉 worker；臉部編號 -1→many、N→reference+N（實測 2 臉只換第 2 張）；影片 4 秒成品有 flac 音軌、可取消且無殘留程序；adult 圖拖入被拒；GPU 71～96%

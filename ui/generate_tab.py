@@ -6,6 +6,7 @@ from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIntValidator
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QGridLayout,
     QGroupBox,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QSlider,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -109,9 +111,13 @@ class GenerateTab(QWidget):
         left.addLayout(self._seed_row())
         left.addLayout(self._count_row())
 
-        self.lora_button = QPushButton("加入 LoRA（P1）")
-        self.lora_button.setEnabled(False)
+        self.loras_layout = QVBoxLayout()
+        left.addLayout(self.loras_layout)
+        self.lora_button = QPushButton(qta.icon("mdi6.plus"), "加入 LoRA")
+        self.lora_button.clicked.connect(lambda: self._add_lora_row())
         left.addWidget(self.lora_button)
+        self._lora_rows = []
+        self._lora_names = []
         left.addStretch(1)
 
         buttons = QHBoxLayout()
@@ -143,6 +149,89 @@ class GenerateTab(QWidget):
         layout.addWidget(QLabel(text))
         layout.addWidget(widget)
         return box
+
+    def _fill_lora_combo(self, combo, preferred=None):
+        current = preferred if preferred is not None else combo.currentText()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItems(self._lora_names)
+        index = combo.findText(current)
+        if index < 0 and self._lora_names:
+            index = 0
+        combo.setCurrentIndex(max(0, index))
+        combo.blockSignals(False)
+
+    def _add_lora_row(self, state=None):
+        state = state or {}
+        row_widget = QWidget()
+        row = QHBoxLayout(row_widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        enabled = QCheckBox()
+        enabled.setChecked(bool(state.get("enabled", True)))
+        combo = QComboBox()
+        combo.setMinimumWidth(150)
+        self._fill_lora_combo(combo)
+        name = str(state.get("name") or "")
+        if name:
+            index = combo.findText(name)
+            if index >= 0:
+                combo.setCurrentIndex(index)
+        strength = QSlider(Qt.Horizontal)
+        strength.setRange(-200, 200)
+        strength.setValue(int(round(float(state.get("strength_model", 1.0)) * 100)))
+        value_label = QLabel("%.2f" % (strength.value() / 100.0))
+        value_label.setMinimumWidth(44)
+        strength.valueChanged.connect(
+            lambda value, label=value_label: label.setText("%.2f" % (value / 100.0))
+        )
+        remove = QPushButton("×")
+        remove.setFixedWidth(26)
+        row.addWidget(enabled)
+        row.addWidget(combo, 1)
+        row.addWidget(strength, 1)
+        row.addWidget(value_label)
+        row.addWidget(remove)
+        self.loras_layout.addWidget(row_widget)
+        entry = {
+            "widget": row_widget,
+            "enabled": enabled,
+            "combo": combo,
+            "strength": strength,
+            "label": value_label,
+            "name": name,
+        }
+        remove.clicked.connect(lambda _checked=False, item=entry: self._remove_lora_row(item))
+        self._lora_rows.append(entry)
+        return entry
+
+    def _remove_lora_row(self, entry):
+        if entry in self._lora_rows:
+            self._lora_rows.remove(entry)
+            entry["widget"].setParent(None)
+            entry["widget"].deleteLater()
+
+    def _clear_lora_rows(self):
+        for entry in list(self._lora_rows):
+            entry["widget"].setParent(None)
+            entry["widget"].deleteLater()
+        self._lora_rows = []
+
+    def _lora_values(self):
+        values = []
+        for entry in self._lora_rows:
+            name = entry["combo"].currentText().strip()
+            if not name:
+                continue
+            weight = entry["strength"].value() / 100.0
+            values.append(
+                {
+                    "name": name,
+                    "strength_model": weight,
+                    "strength_clip": weight,
+                    "enabled": entry["enabled"].isChecked(),
+                }
+            )
+        return values
 
     def _preset_row(self):
         row = QHBoxLayout()
@@ -358,7 +447,11 @@ class GenerateTab(QWidget):
     def reload_models(self):
         def task():
             client = self.client_getter()
-            return client.list_models("checkpoints", bool(self.adult_getter()))
+            adult = bool(self.adult_getter())
+            return (
+                client.list_models("checkpoints", adult),
+                client.list_models("loras", adult),
+            )
 
         worker = FunctionWorker(task, self)
         worker.result.connect(self._models_loaded)
@@ -366,7 +459,14 @@ class GenerateTab(QWidget):
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
-    def _models_loaded(self, names):
+    def _models_loaded(self, payload):
+        if isinstance(payload, tuple):
+            names, loras = payload
+        else:
+            names, loras = payload, []
+        self._lora_names = list(loras or [])
+        for row in self._lora_rows:
+            self._fill_lora_combo(row["combo"], row.get("name"))
         current = self.model_combo.currentText()
         self.model_combo.clear()
         self.model_combo.addItems(list(names or []))
@@ -461,7 +561,9 @@ class GenerateTab(QWidget):
             "width": width,
             "height": height,
         }
+        values["loras"] = self._lora_values()
         self._collect_extra(values)
+        values["loras"] = self._lora_values()
         return values
 
     def _collect_extra(self, values):
@@ -645,6 +747,10 @@ class GenerateTab(QWidget):
         }
 
     def _apply_state(self, state):
+        self._clear_lora_rows()
+        for lora in state.get("loras") or []:
+            if isinstance(lora, dict):
+                self._add_lora_row(lora)
         self.positive.setPlainText(str(state.get("positive", "")))
         self.negative.setPlainText(str(state.get("negative", "")))
         self.steps_slider.set_value(state.get("steps", 25))

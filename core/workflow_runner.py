@@ -96,4 +96,63 @@ class WorkflowRunner:
             if key in vals and vals[key] is not None:
                 self._assign(graph, dotted, vals[key])
 
+        self._apply_loras(graph, vals.get("loras"))
+
         return graph
+
+    def _apply_loras(self, graph, loras):
+        if not loras:
+            return
+        enabled = [
+            lora
+            for lora in loras
+            if isinstance(lora, dict)
+            and lora.get("enabled", True)
+            and str(lora.get("name") or "").strip()
+        ]
+        if not enabled:
+            return
+        checkpoint_ids = [
+            node_id
+            for node_id, node in graph.items()
+            if isinstance(node, dict) and node.get("class_type") == "CheckpointLoaderSimple"
+        ]
+        if not checkpoint_ids:
+            return
+        checkpoint_id = checkpoint_ids[0]
+        numeric = [int(key) for key in graph if str(key).isdigit()]
+        next_id = (max(numeric) if numeric else 0) + 1
+        new_ids = set()
+        model_link = [checkpoint_id, 0]
+        clip_link = [checkpoint_id, 1]
+        for lora in enabled:
+            node_id = str(next_id)
+            next_id += 1
+            weight = float(lora.get("strength_model", 1.0))
+            clip_weight = float(lora.get("strength_clip", weight))
+            graph[node_id] = {
+                "class_type": "LoraLoader",
+                "inputs": {
+                    "model": list(model_link),
+                    "clip": list(clip_link),
+                    "lora_name": str(lora["name"]),
+                    "strength_model": weight,
+                    "strength_clip": clip_weight,
+                },
+            }
+            new_ids.add(node_id)
+            model_link = [node_id, 0]
+            clip_link = [node_id, 1]
+        for node_id, node in graph.items():
+            if node_id in new_ids or node_id == checkpoint_id or not isinstance(node, dict):
+                continue
+            inputs = node.get("inputs") or {}
+            for key, value in inputs.items():
+                if not (isinstance(value, list) and len(value) == 2):
+                    continue
+                if str(value[0]) != str(checkpoint_id):
+                    continue
+                if value[1] == 0:
+                    inputs[key] = list(model_link)
+                elif value[1] == 1:
+                    inputs[key] = list(clip_link)
