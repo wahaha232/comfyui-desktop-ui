@@ -1,9 +1,12 @@
 import argparse
+import sys
 from pathlib import Path
 
 from core.comfy_client import ComfyClient
 from core.config import load_config
 from core.workflow_runner import WorkflowRunner
+
+sys.stdout.reconfigure(encoding="utf-8")
 
 BASE = Path(__file__).resolve().parent
 VALUE_ARGS = (
@@ -43,6 +46,7 @@ def main():
     parser.add_argument("--source")
     parser.add_argument("--blend", type=float)
     parser.add_argument("--adult", action="store_true")
+    parser.add_argument("--save-preview", action="store_true")
     args = parser.parse_args()
 
     cfg = load_config()
@@ -60,12 +64,18 @@ def main():
     def on_progress(value, maximum, node_id):
         print(f"\r進度 node {node_id}: {value}/{maximum}", end="", flush=True)
 
+    last_preview = {}
+
+    def on_preview(data):
+        last_preview["data"] = data
+
     try:
         paths = runner.run(
             args.workflow,
             values,
             adult_mode=args.adult,
             on_progress=on_progress,
+            on_preview=on_preview,
         )
     except Exception as exc:
         print(f"\n失敗：{exc}")
@@ -74,6 +84,16 @@ def main():
     print()
     for path in paths:
         print(f"輸出圖片：{path}")
+
+    if args.save_preview:
+        data = last_preview.get("data")
+        if not data:
+            print("沒有收到預覽影格")
+            raise SystemExit(1)
+        dest = Path(cfg["output_dir"]) / "_preview_last.jpg"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        print(f"預覽圖：{dest}")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,20 @@ from pathlib import Path
 import requests
 import websocket
 
+NODE_ERROR_TEXT = {
+    "value_not_in_list": "值不在清單中",
+    "required_input_missing": "缺少必填欄位",
+    "invalid_input_type": "輸入類型錯誤",
+    "return_type_mismatch": "節點連線類型不符",
+    "exception_during_validation": "驗證時發生例外",
+}
+
+
+class ComfyError(Exception):
+    def __init__(self, message, node_errors=None):
+        super().__init__(message)
+        self.node_errors = node_errors or {}
+
 
 class ComfyClient:
     def __init__(self, comfy_url, output_dir, config=None):
@@ -14,6 +28,8 @@ class ComfyClient:
         self.output_dir = Path(output_dir)
         self.config = config or {}
         self.client_id = str(uuid.uuid4())
+        self.current_prompt_id = None
+        self._cancelled_prompts = set()
 
     def _get(self, path, timeout=30):
         r = requests.get(f"{self.url}{path}", timeout=timeout)
@@ -26,14 +42,75 @@ class ComfyClient:
         return r.json() if r.text else {}
 
     def queue_prompt(self, workflow):
-        res = self._post("/prompt", {"prompt": workflow, "client_id": self.client_id})
+        payload = {"prompt": workflow, "client_id": self.client_id}
+        try:
+            res = self._post("/prompt", payload)
+        except requests.HTTPError as exc:
+            response = exc.response
+            if response is not None and response.status_code == 400:
+                try:
+                    body = response.json()
+                except ValueError:
+                    body = {}
+                raise ComfyError(
+                    self._format_node_errors(body, workflow),
+                    body.get("node_errors"),
+                ) from None
+            raise
         if res.get("error") or res.get("node_errors"):
-            raise RuntimeError(f"ComfyUI 拒絕工作流：{res.get('error') or res.get('node_errors')}")
+            raise ComfyError(
+                self._format_node_errors(res, workflow),
+                res.get("node_errors"),
+            )
         return res["prompt_id"]
 
+    @staticmethod
+    def _format_node_errors(payload, workflow):
+        node_errors = payload.get("node_errors") or {}
+        messages = []
+        for node_id, info in node_errors.items():
+            class_type = (
+                info.get("class_type")
+                or (workflow.get(str(node_id)) or {}).get("class_type")
+                or "未知節點"
+            )
+            errors = info.get("errors") or []
+            if not errors:
+                messages.append(f"節點 {node_id}（{class_type}）：驗證失敗")
+                continue
+            for error in errors:
+                extra = error.get("extra_info") or {}
+                field = extra.get("input_name") or "?"
+                err_type = error.get("type")
+                detail = NODE_ERROR_TEXT.get(err_type) or error.get("message") or err_type or "未知錯誤"
+                text = f"節點 {node_id}（{class_type}）的 {field}：{detail}"
+                if error.get("details") and err_type not in NODE_ERROR_TEXT:
+                    text += f"（{error['details']}）"
+                messages.append(text)
+        if not messages:
+            error = payload.get("error")
+            if isinstance(error, dict):
+                messages.append(error.get("message") or error.get("type") or "未知錯誤")
+            elif error:
+                messages.append(str(error))
+            else:
+                messages.append("未知錯誤")
+        return "ComfyUI 工作流錯誤：" + "；".join(messages)
+
     def run(self, workflow, on_progress=None, on_preview=None, timeout=900):
-        prompt_id = self.queue_prompt(workflow)
-        self._listen(prompt_id, on_progress, on_preview, timeout)
+        prompt_id = None
+        ws = websocket.WebSocket()
+        ws.connect(self._ws_url())
+        ws.settimeout(1.0)
+        try:
+            prompt_id = self.queue_prompt(workflow)
+            self.current_prompt_id = prompt_id
+            self._listen(ws, prompt_id, on_progress, on_preview, timeout)
+        finally:
+            ws.close()
+            self.current_prompt_id = None
+            if prompt_id:
+                self._cancelled_prompts.discard(prompt_id)
         return prompt_id
 
     def _ws_url(self):
@@ -41,44 +118,62 @@ class ComfyClient:
         scheme = "wss" if self.url.startswith("https://") else "ws"
         return f"{scheme}://{host}/ws?clientId={self.client_id}"
 
-    def _listen(self, prompt_id, on_progress, on_preview, timeout):
-        ws = websocket.WebSocket()
-        ws.connect(self._ws_url())
-        ws.settimeout(1.0)
-        deadline = time.time() + timeout
+    def _history_exists(self, prompt_id):
         try:
-            while True:
-                if time.time() > deadline:
-                    raise TimeoutError(f"等待 ComfyUI 超過 {timeout} 秒")
-                try:
-                    out = ws.recv()
-                except websocket.WebSocketTimeoutException:
-                    continue
-                if isinstance(out, (bytes, bytearray)):
-                    if on_preview and len(out) > 8:
-                        on_preview(bytes(out[8:]))
-                    continue
-                message = json.loads(out)
-                mtype = message.get("type")
-                data = message.get("data") or {}
-                if data.get("prompt_id") not in (None, prompt_id):
-                    continue
-                if mtype == "progress":
-                    if on_progress:
-                        on_progress(data.get("value", 0), data.get("max", 0), data.get("node"))
-                elif mtype == "executing":
-                    if data.get("node") is None:
-                        break
-                elif mtype == "execution_error":
-                    err = data.get("exception_message") or data.get("exception_type") or "未知錯誤"
-                    raise RuntimeError(f"ComfyUI 執行錯誤：{err}")
-                elif mtype == "execution_interrupted":
-                    raise RuntimeError("已中斷")
-        finally:
-            ws.close()
+            return bool(self._get(f"/history/{prompt_id}").get(prompt_id))
+        except requests.RequestException:
+            return False
 
-    def interrupt(self):
-        return self._post("/interrupt")
+    def _listen(self, ws, prompt_id, on_progress, on_preview, timeout):
+        deadline = time.time() + timeout
+        last_message = time.time()
+        while True:
+            if prompt_id in self._cancelled_prompts:
+                raise RuntimeError("已取消")
+            now = time.time()
+            if now > deadline:
+                raise TimeoutError(f"等待 ComfyUI 超過 {timeout} 秒")
+            if now - last_message >= 5:
+                if self._history_exists(prompt_id):
+                    break
+                last_message = now
+            try:
+                out = ws.recv()
+            except websocket.WebSocketTimeoutException:
+                continue
+            last_message = time.time()
+            if isinstance(out, (bytes, bytearray)):
+                if on_preview and len(out) >= 8 and int.from_bytes(out[:4], "big") == 1:
+                    on_preview(bytes(out[8:]))
+                continue
+            message = json.loads(out)
+            mtype = message.get("type")
+            data = message.get("data") or {}
+            if data.get("prompt_id") not in (None, prompt_id):
+                continue
+            if mtype == "progress":
+                if on_progress:
+                    on_progress(data.get("value", 0), data.get("max", 0), data.get("node"))
+            elif mtype == "executing":
+                if data.get("node") is None:
+                    break
+            elif mtype == "execution_success":
+                break
+            elif mtype == "execution_error":
+                err = data.get("exception_message") or data.get("exception_type") or "未知錯誤"
+                raise RuntimeError(f"ComfyUI 執行錯誤：{err}")
+            elif mtype == "execution_interrupted":
+                raise RuntimeError("已中斷")
+
+    def interrupt(self, prompt_id=None):
+        prompt_id = prompt_id or self.current_prompt_id
+        result = self._post("/interrupt")
+        if prompt_id:
+            pending = [item[1] for item in self.get_queue().get("queue_pending") or []]
+            if prompt_id in pending:
+                self._post("/queue", {"delete": [prompt_id]})
+                self._cancelled_prompts.add(prompt_id)
+        return result
 
     def clear_queue(self):
         return self._post("/queue", {"clear": True})
