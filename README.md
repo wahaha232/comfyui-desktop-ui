@@ -7,6 +7,14 @@
 - 執行環境：`G:\ComfyUI\desktop_ui\.venv`；**所有相關檔案只安裝在 G:\ComfyUI 底下**
 - 開發方式：Kilo（DeepSeek）只在離峰時段開發，進度記錄在 `PROGRESS.md`
 
+## 家裡電腦第一次設定
+
+```powershell
+git clone https://github.com/wahaha232/comfyui-desktop-ui G:\ComfyUI\desktop_ui
+```
+
+接著把 `docs/E1E2_環境準備提示詞.md` 交給 Kilo（離峰時段）。
+
 ## 文件
 
 | 檔案 | 內容 |
