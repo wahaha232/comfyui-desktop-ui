@@ -364,6 +364,7 @@ class ImageDropBox(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._path = None
+        self._image = None
         self.setAcceptDrops(True)
         self.setFrameShape(QFrame.StyledPanel)
         self.setMinimumHeight(160)
@@ -374,6 +375,9 @@ class ImageDropBox(QFrame):
         self.thumb.setMinimumHeight(120)
         layout.addWidget(self.thumb)
         self._placeholder = self.thumb.text()
+        self.name_label = QLabel("")
+        self.name_label.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.name_label)
 
     def path(self):
         return self._path
@@ -383,19 +387,33 @@ class ImageDropBox(QFrame):
         image = load_qimage(self._path)
         if image is None:
             return
-        self.thumb.setPixmap(
-            QPixmap.fromImage(image).scaled(
-                self.thumb.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
-            )
-        )
-        self.thumb.setText(f"{Path(self._path).name}\n{image.width()}×{image.height()}")
+        self._image = image
+        self.name_label.setText(f"{Path(self._path).name}\n{image.width()}×{image.height()}")
+        self._update_thumb()
         self.image_changed.emit(self._path)
+
+    def _update_thumb(self):
+        if self._image is not None:
+            self.thumb.setPixmap(
+                QPixmap.fromImage(self._image).scaled(
+                    self.thumb.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
+                )
+            )
+            self.thumb.setText("")
+        else:
+            self.thumb.setPixmap(QPixmap())
+            self.thumb.setText(self._placeholder)
 
     def clear(self):
         self._path = None
-        self.thumb.setPixmap(QPixmap())
-        self.thumb.setText(self._placeholder)
+        self._image = None
+        self.name_label.setText("")
+        self._update_thumb()
         self.image_changed.emit("")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_thumb()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:

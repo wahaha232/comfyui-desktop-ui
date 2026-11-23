@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -170,6 +171,12 @@ class FaceSwapImageTab(QWidget):
         self.engine_info.setWordWrap(True)
         self.engine_info.setStyleSheet("color:#9bd4ff;")
         left.addWidget(self.engine_info)
+
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setFormat("待機")
+        self.progress.setVisible(False)
+        left.addWidget(self.progress)
         left.addStretch(1)
 
         row = QHBoxLayout()
@@ -185,11 +192,25 @@ class FaceSwapImageTab(QWidget):
         right = QVBoxLayout()
         compare = QHBoxLayout()
         origin_col = QVBoxLayout()
-        origin_col.addWidget(QLabel("原圖"))
+        origin_header = QHBoxLayout()
+        origin_header.addWidget(QLabel("原圖"))
+        origin_header.addStretch(1)
+        self.origin_clear = QPushButton("清除")
+        self.origin_clear.setToolTip("清除原圖")
+        self.origin_clear.clicked.connect(self._clear_original)
+        origin_header.addWidget(self.origin_clear)
+        origin_col.addLayout(origin_header)
         self.original_preview = ImagePreview()
         origin_col.addWidget(self.original_preview)
         result_col = QVBoxLayout()
-        result_col.addWidget(QLabel("結果"))
+        result_header = QHBoxLayout()
+        result_header.addWidget(QLabel("結果"))
+        result_header.addStretch(1)
+        self.result_clear = QPushButton("清除")
+        self.result_clear.setToolTip("清除結果")
+        self.result_clear.clicked.connect(self._clear_result)
+        result_header.addWidget(self.result_clear)
+        result_col.addLayout(result_header)
         self.result_preview = ImagePreview()
         result_col.addWidget(self.result_preview)
         compare.addLayout(origin_col, 1)
@@ -243,6 +264,15 @@ class FaceSwapImageTab(QWidget):
     def _clear_target(self):
         self.target_box.clear()
 
+    def _clear_original(self):
+        self._clear_target()
+
+    def _clear_result(self):
+        self._result = None
+        self.result_preview.clear_image()
+        self.to_img_button.setEnabled(False)
+        self.progress.setVisible(False)
+
     def _out_dir(self):
         return Path(self.settings.values.get("output_dir") or "") / "faceswap"
 
@@ -290,6 +320,9 @@ class FaceSwapImageTab(QWidget):
         worker.finished.connect(worker.deleteLater)
         self._worker = worker
         self._set_busy(True)
+        self.progress.setVisible(True)
+        self.progress.setRange(0, 0)
+        self.progress.setFormat("換臉中…")
         self.message.emit("開始換臉…")
         worker.start()
 
@@ -317,9 +350,15 @@ class FaceSwapImageTab(QWidget):
             meta["face_index"] = self.face_spin.value()
             meta["enhance"] = self.enhance_check.isChecked()
         write_sidecar(path, meta)
+        self.progress.setRange(0, 100)
+        self.progress.setValue(100)
+        self.progress.setFormat("完成")
         self.message.emit(f"換臉完成：{Path(path).name}")
 
     def _failed(self, text):
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self.progress.setFormat("失敗")
         self.message.emit(f"換臉失敗：{text}")
 
     def _finished(self, worker):
@@ -330,6 +369,10 @@ class FaceSwapImageTab(QWidget):
     def _set_busy(self, busy):
         self.start_button.setEnabled(not busy)
         self.cancel_button.setEnabled(busy)
+        self.source_clear.setEnabled(not busy)
+        self.target_clear.setEnabled(not busy)
+        self.origin_clear.setEnabled(not busy)
+        self.result_clear.setEnabled(not busy)
 
     def has_active_task(self):
         return self._worker is not None
