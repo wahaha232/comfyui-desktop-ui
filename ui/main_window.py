@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
 from core.comfy_client import ComfyClient
 from core.comfy_process import ComfyProcess
 from core.settings import Settings
+from ui.tab_faceswap_image import FaceSwapImageTab
+from ui.tab_faceswap_video import FaceSwapVideoTab
 from ui.tab_img2img import Img2ImgTab
 from ui.tab_placeholder import PlaceholderTab
 from ui.tab_settings import SettingsTab
@@ -118,8 +120,8 @@ class MainWindow(QMainWindow):
         self.img2img_tab = Img2ImgTab(
             lambda: self.client, workflows, self.settings, adult_getter
         )
-        self.face_image_tab = PlaceholderTab("換臉 - 圖片")
-        self.face_video_tab = PlaceholderTab("換臉 - 影片")
+        self.face_image_tab = FaceSwapImageTab(self.settings)
+        self.face_video_tab = FaceSwapVideoTab(self.settings)
         self.caption_tab = TaggerTab(lambda: self.client, workflows, self.settings)
         self.history_tab = PlaceholderTab("歷史")
         self.settings_tab = SettingsTab(self.settings, self.base_dir)
@@ -138,8 +140,11 @@ class MainWindow(QMainWindow):
         self.txt2img_tab.send_to_img2img.connect(self._send_to_img2img)
         self.img2img_tab.send_to_img2img.connect(self._send_to_img2img)
         for tab in (self.txt2img_tab, self.img2img_tab):
-            tab.send_to_face.connect(lambda _path: self._select_tab(self.face_image_tab))
+            tab.send_to_face.connect(self._send_to_face)
             tab.send_to_caption.connect(self._caption_from_result)
+        self.face_image_tab.message.connect(self._on_message)
+        self.face_image_tab.send_to_img2img.connect(self._send_to_img2img)
+        self.face_video_tab.message.connect(self._on_message)
         self.caption_tab.message.connect(self._on_message)
         self.caption_tab.send_to_txt2img.connect(self._caption_to_txt2img)
         self.caption_tab.send_to_img2img.connect(self._caption_to_img2img)
@@ -153,6 +158,11 @@ class MainWindow(QMainWindow):
         self.img2img_tab.set_input_image(path)
         self._select_tab(self.img2img_tab)
         self._on_message("已把圖片送到圖生圖")
+
+    def _send_to_face(self, path):
+        self.face_image_tab.set_target_image(path)
+        self._select_tab(self.face_image_tab)
+        self._on_message("已把圖片送到換臉（目標圖）")
 
     def _caption_from_result(self, path):
         self._select_tab(self.caption_tab)
@@ -358,14 +368,19 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         active = [
             tab
-            for tab in (self.txt2img_tab, self.img2img_tab)
+            for tab in (
+                self.txt2img_tab,
+                self.img2img_tab,
+                self.face_image_tab,
+                self.face_video_tab,
+            )
             if tab.has_active_task()
         ]
         if active:
             answer = QMessageBox.question(
                 self,
                 "關閉",
-                "目前有任務正在生成，關閉會中斷它。確定要關閉嗎？",
+                "目前有任務正在執行，關閉會中斷它。確定要關閉嗎？",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
@@ -377,7 +392,13 @@ class MainWindow(QMainWindow):
                     tab.interrupt_and_wait(10000)
                 except Exception:
                     pass
-        for tab in (self.txt2img_tab, self.img2img_tab, self.caption_tab):
+        for tab in (
+            self.txt2img_tab,
+            self.img2img_tab,
+            self.caption_tab,
+            self.face_image_tab,
+            self.face_video_tab,
+        ):
             try:
                 tab.save_state()
             except Exception:

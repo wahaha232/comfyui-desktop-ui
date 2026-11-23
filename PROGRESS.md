@@ -6,14 +6,14 @@
 
 ## 目前狀態
 
-- 目前階段：批次執行中（S2.1 ✅、S4 ✅，下一步 S3）
-- 最後更新：2026-11-23 18:36
-- 最後一次 commit：S4（見 git log）
+- 目前階段：批次執行中（S2.1 ✅、S4 ✅、S3 ✅，下一步 S5-1）
+- 最後更新：2026-11-23 19:45
+- 最後一次 commit：S3（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 執行 docs/S3_提示詞.md 的 text 區塊（換臉；FaceFusion 在 G:\FaceResearch）
-2. 之後 docs/S5_提示詞.md 的 S5-1～S5-5
+1. 執行 docs/S5_提示詞.md 的 S5-1 text 區塊
+2. 之後依序 S5-2～S5-5
 3. 每步結束更新 PROGRESS.md 與 docs/reports/批次執行報告_20261123.md 並 commit＋push
 
 ## 批次執行（開始 2026-11-23 18:00）
@@ -22,14 +22,14 @@
 |---|---|
 | S2.1 | ✅ 18:00～18:12 |
 | S4 | ✅ 18:14～18:36 |
-| S3 | ⬜ |
+| S3 | ✅ 18:37～19:45 |
 | S5-1 | ⬜ |
 | S5-2 | ⬜ |
 | S5-3 | ⬜ |
 | S5-4 | ⬜ |
 | S5-5 | ⬜ |
 
-- 下一個：S3（docs\S3_提示詞.md）
+- 下一個：S5-1（docs\S5_提示詞.md）
 
 ## 階段進度
 
@@ -39,7 +39,7 @@
 | E2 .venv（G:\ComfyUI\desktop_ui\.venv） | ✅ 完成 2026-11-23 | Python 3.12.10（G:\Python312）；PySide6 6.12.0 |
 | S1 核心層 | ✅ 完成 2026-11-23（S1.1 修正完成） | workflows＋map＋core 完成；S1.1：WS 先連線＋execution_success＋5 秒 /history 保險、ComfyError 400 中文節點錯誤、預覽只收類型 1、pending 取消刪除、cli --save-preview；全部實測通過 |
 | S2 文生圖 / 圖生圖 / 成人模式 | ✅ 完成 2026-11-23（S2.1 修正完成） | 程式＋實機驗收全部通過（A1～A3、B1～B5、C1～C7、D1～D2）；S2.1：TEMP 指到 G:、adult 經圖生圖保留、關窗確認＋中斷、太早中斷有效；23 項自動驗收＋中斷隔離回歸全 PASS |
-| S3 換臉（FaceFusion） | ⬜ 未開始 | |
+| S3 換臉（FaceFusion） | ✅ 完成 2026-11-23 | 圖片／影片換臉分頁＋facefusion_runner；15 項自動驗收全 PASS（多臉指定編號 1 只換第二張、影片 4 秒成品有 flac 音軌、取消後無殘留程序、adult 圖被拒絕、GPU 71～96%）；程式內播放與實際 Telegram 由使用者確認 |
 | S4 反推 | ✅ 完成 2026-11-23 | WD14 Tagger 分頁＋run_text；10 項自動驗收全 PASS（首次 5.3 秒、第二次 0.21 秒；門檻 0.9 標籤 36→3；排除標籤有效；送到文生圖生成後反推有 25 個共同標籤） |
 | S5 P1 功能 | ⬜ 未開始 | |
 
@@ -67,6 +67,14 @@
 - S2 離線與無預覽實測：關掉 ComfyUI 後生成→中文「ComfyUI 沒有回應，請按右上角啟動」、按鈕恢復；以不含 --preview-method 的指令啟動 ComfyUI 仍可正常出圖（預覽影格照樣有 2 張）；按 UI「啟動 ComfyUI」可恢復連線（目前 PID 21380，帶 latent2rgb）
 - S2 主題實測：設定分頁切深色/淺色 stylesheet 30728/30716 字元、切回正常，theme 存到 config.local.json
 - S1 實測輸出：`output\desktop_ui_txt2img_00001_.png`、`output\desktop_ui_img2img_00001_.png`；interrupt() 實測 running 1→0、無輸出
+- S3 FaceFusion 3.9.2 參數（以 headless-run --help 為準）：`-s` 來源、`-t` 目標、`-o` 輸出、`--processors face_swapper face_enhancer`、`--face-swapper-model`（預設 present 的 hyperswap_1a_256）、`--face-enhancer-model`、`--face-selector-mode {many,one,reference}`、`--reference-face-position N`（整數＝臉的編號）、`--trim-frame-start/--trim-frame-end`（影格數）、`--execution-providers cuda`、`--output-video-quality 0-100`；沒有「保留音訊」開關（預設保留，音訊編碼預設 flac），要移除音訊只能事後 ffmpeg -an
+- S3 臉部編號實測：`--face-selector-mode many`＝全部；`reference --reference-face-position 0/1`＝第 1／第 2 張臉（用 2 臉圖實測只換指定那張，`output\faceswap\s3_idx0.png`／`s3_idx1.png`）；`one --face-selector-order top-bottom/bottom-top` 只能取最上／最下
+- S3 結束代碼不可靠：成功＝0；來源偵測不到臉也＝0（stdout 有 `no source face detected!`、不產檔）；參數錯誤也＝0（只印 argparse 訊息）。成功判定一律看「輸出檔存在」＋關鍵字（no source face detected／nsfw）
+- S3 stdout 進度格式（tqdm，用 \r）：`analysing:  3%|...| 3/96 [00:02<03:58, 2.56s/frame, rate=0]`、`processing: 84%|...| 81/96 [00:06<00:00, 26.36frame/s, execution_providers=['cuda']]`，最後 `[FACEFUSION.TO_VIDEO] processing to video succeeded in 25.58 seconds`
+- S3 模型位置：`G:\FaceResearch\facefusion\.assets\models`（已存在 hyperswap_1a_256、gfpgan_1.4、nsfw_1～3 等）；每次執行都要重新載入模型，開始後約 20～45 秒才出現第一行進度
+- S3 實測 GPU（--execution-providers cuda）：nvidia-smi utilization 71%／87%／96%，記憶體約 5.6 GB（`test_gpu.mp4` 產生時）
+- S3 輸出：`output\faceswap\` 底下 `faceswap_img_00001_.png`、`faceswap_vid_00001_.mp4`，旁邊同名 .json；單幀預覽在 `output\faceswap\preview\`
+- S3 測試素材：`G:\ComfyUI\_temp\s3media\`（從 FaceFusion 的 `.github\preview.png` 裁出真實臉 s3_src/s3_src2/s3_tgt1/s3_tgt2，另有 4 秒與 30 秒測試影片）；驗收腳本 `G:\ComfyUI\_temp\s3_runner_test.py`、`s3_runner_test2.py`、`s3_ui_test.py`（15 項全 PASS）
 - S4 WD14Tagger|pysssss 實測欄位：image（IMAGE，必填）、model（下拉，預設 `wd-v1-4-moat-tagger-v2`，共 11 個 v3/v2 模型）、threshold（FLOAT 預設 0.35，0～1 步 0.05）、character_threshold（0.85）、replace_underscore（false）、trailing_comma（false）、exclude_tags（STRING 空字串）；`output`=["STRING"]、`output_node`=true
 - S4 /history 的 WD14 文字在 `outputs["2"]["tags"][0]`（範例：`1girl, solo, long_hair, ...`）；`WorkflowRunner.run_text(name, values)` 取這裡的文字
 - S4 標籤模型位置：`G:\ComfyUI\ComfyUI\custom_nodes\ComfyUI-WD14-Tagger\models\wd-v1-4-moat-tagger-v2.onnx`（326,197,340 bytes），同資料夾另有 `selected_tags.csv`（253,906 bytes，另複製一份 `wd-v1-4-moat-tagger-v2.csv`）；都在 G: 底下
@@ -88,9 +96,13 @@
 - [S2 已處理] `interrupt()` 會誤中斷別人任務：已改成先查 /queue（見上），並用兩個 client 實測。
 - [S2.1 待觀察] 用 `ComfyProcess.start(wait=180)` 重啟 ComfyUI 時回傳 `timeout`，但程序有起來、約 3 分多鐘後 `/system_stats` 才 200；目前判斷是這台機器啟動較慢（不是本次改動造成，重啟前後同一套指令），S4 若再遇到就量測啟動時間。
 - [S4 需注意] WD14 節點自己下載標籤模型時，aiohttp 兩次都在 300 秒逾時（`asyncio.TimeoutError`，約 0.5 MB/s，檔案被截斷），且缺少 `selected_tags.csv` 時會重下 onnx；本次改用 `curl -C -` 續傳補齊 326,197,340 bytes＋手動放 `selected_tags.csv` 後正常。之後換模型可能重現（新模型第一次要下載），必要時照同樣方式補檔。
+- [S3 待實機確認] FaceFusion 的內容檢查沒有實際觸發過（測試素材都是正常圖），目前只在 stdout 出現 nsfw／content check 字樣時回報「此內容被 FaceFusion 的內容檢查擋下」；沒有關閉或繞過任何檢查。實際被擋的訊息內容待使用者遇到時回報。
+- [S3 已注意] 每次換臉都要重新載入模型，畫面按下開始後約 20～45 秒才會看到第一行進度（圖片本身約 11 秒處理、影片 4 秒約 25 秒處理），不是卡住；若之後要更快可考慮常駐服務，屬 S5 之後再評估。
+- [S3 已注意] FaceFusion 結束代碼一律 0（含失敗），所以不能只看 exit code；`core\facefusion_runner.py` 已改成看輸出檔與關鍵字。
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
 
+- 2026-11-23 18:37～19:45 S3 換臉完成：新增 `core\facefusion_runner.py`（swap／cancel／preview_frame／probe／strip_audio，解析 tqdm 進度）、`core\sidecar.py`、`ui\tab_faceswap_image.py`、`ui\tab_faceswap_video.py`；`ui\widgets.py` 加 SafeImageDropBox／VideoDropBox；main_window 接上「送到換臉」→ 目標圖、關窗一併處理換臉 worker；臉部編號 -1→many、N→reference+N（實測 2 臉只換第 2 張）；影片 4 秒成品有 flac 音軌、可取消且無殘留程序；adult 圖拖入被拒；GPU 71～96%
 - 2026-11-23 18:14～18:36 S4 反推完成：新增 `workflows\tagger_wd14.json`＋map、`core\workflow_runner._build/run_text/_first_text`、`ui\tab_tagger.py`（拖放、模型、門檻、角色門檻、排除標籤、複製、送到文生圖（覆蓋/附加選單）、送到圖生圖）、main_window 接上反推 Signal、圖生圖「反推目前輸入圖」；WD14 模型兩次自動下載 300 秒逾時，用 curl 續傳＋手動放 selected_tags.csv 後成功（模型在 G:\ComfyUI\ComfyUI\custom_nodes\ComfyUI-WD14-Tagger\models，326,197,340 bytes）；驗收腳本 `G:\ComfyUI\_temp\s4_test.py` 10 項全 PASS
 - 2026-11-23 18:00～18:12 S2.1 修正完成：①`_env()` 直接指定 TEMP/TMP/HF_HOME/PIP_CACHE_DIR＋建資料夾（重啟後實讀 PID 42736 三項都是 G:）②圖生圖 adult = 開關 OR 輸入 sidecar，sidecar 加 source_image/source_adult（實測 A adult=true → 關成人 → B adult=true、換臉按鈕隱藏）③closeEvent 確認＋interrupt＋最多等 10 秒（offscreen 實測確認視窗、worker 停止、佇列無殘留、無新圖）④interrupt() 沒有 prompt_id 時記待取消、拿到後刪佇列並以「已取消」結束，_interrupting 會重設（0.2 秒中斷實測有效、按鈕恢復、無出圖）；中斷隔離回歸（另一 client 任務照常出圖）PASS
 - 2026-11-23 15:20 批次執行準備：git pull 取得 docs\批次執行提示詞.md、docs\後續啟動指令.md；建立「批次執行」段落（8 步全 ⬜），排定 18:00（離峰）開工；現在為平日尖峰（14:00～18:00）不開工

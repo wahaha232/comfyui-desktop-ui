@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 
 
 def load_qimage(path):
@@ -184,6 +185,82 @@ class ImageDropBox(QFrame):
                 continue
             path = Path(url.toLocalFile())
             if path.suffix.lower() in IMAGE_SUFFIXES:
+                return str(path)
+        return None
+
+
+class SafeImageDropBox(ImageDropBox):
+    rejected = Signal(str)
+
+    def set_image(self, path):
+        from core.sidecar import is_adult
+
+        if is_adult(path):
+            self.rejected.emit(str(path))
+            return
+        super().set_image(path)
+
+
+class VideoDropBox(QFrame):
+    image_changed = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._path = None
+        self.setAcceptDrops(True)
+        self.setFrameShape(QFrame.StyledPanel)
+        self.setMinimumHeight(90)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        self.thumb = QLabel("拖放影片到這裡，或點擊選檔\n(mp4 / mov / mkv / webm / avi)")
+        self.thumb.setAlignment(Qt.AlignCenter)
+        self.thumb.setMinimumHeight(60)
+        layout.addWidget(self.thumb)
+
+    def path(self):
+        return self._path
+
+    def set_image(self, path):
+        self._path = str(path)
+        self.thumb.setText(f"{Path(self._path).name}")
+        self.image_changed.emit(self._path)
+
+    def clear(self):
+        self._path = None
+        self.thumb.setText("拖放影片到這裡，或點擊選檔\n(mp4 / mov / mkv / webm / avi)")
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            start = Path(self._path).parent if self._path else Path.home()
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                "選擇影片",
+                str(start),
+                "影片 (*.mp4 *.mov *.mkv *.webm *.avi)",
+            )
+            if path:
+                self.set_image(path)
+        super().mousePressEvent(event)
+
+    def dragEnterEvent(self, event: QDragEnterEvent):
+        if self._first_video(event.mimeData()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent):
+        path = self._first_video(event.mimeData())
+        if path:
+            self.set_image(path)
+            event.acceptProposedAction()
+
+    @staticmethod
+    def _first_video(mime):
+        if not mime.hasUrls():
+            return None
+        for url in mime.urls():
+            if not url.isLocalFile():
+                continue
+            path = Path(url.toLocalFile())
+            if path.suffix.lower() in VIDEO_SUFFIXES:
                 return str(path)
         return None
 
