@@ -13,3 +13,6 @@ config.local.json
 # 機密
 *.token
 .env
+
+# 批次執行鎖
+.batch.lock
