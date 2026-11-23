@@ -1,0 +1,15 @@
+# 虛擬環境與快取（只留在本機 G:\ComfyUI）
+.venv/
+__pycache__/
+*.pyc
+_cache/
+_temp/
+
+# 產出與本機資料
+output/
+*.log
+config.local.json
+
+# 機密
+*.token
+.env
