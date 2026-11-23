@@ -13,7 +13,7 @@
 ## 下一步（只寫 1～3 項，越具體越好）
 
 1. 使用者用 Telegram Bot 實際生一張圖，確認 bot 正常
-2. 之後開新對話執行 docs/S2_提示詞.md
+2. 之後開新對話執行 docs/S2_提示詞.md（開頭有「先修正：中斷不能影響別人的任務」，先做那段）
 
 ## 階段進度
 
@@ -51,9 +51,12 @@
 - [E1] ComfyUI 目前是 Kilo 以背景程序啟動的（帶 G: 的 TEMP、HF_HOME 環境變數）。如果 Kilo 結束後 ComfyUI 跟著停掉，或電腦重開機，改用 `run_nvidia_gpu.bat` 啟動即可；之後 S2 的「啟動 ComfyUI」按鈕會接手。
 - [S2 注意] .venv 是 PySide6 **6.12.0**（不是原先盤點的 6.11.2）；qt-material 的相容性要在 S2 實測，不相容就用 Fusion＋深色 QPalette 備案。
 - [S1] Telegram Bot 未透過 Telegram 實際傳訊生圖（Kilo 無 Telegram 用戶端）；bot 程序 48588 仍在執行，bot/ComfyUI 檔案皆未修改，需使用者在驗收清單 F 項實測。
-- [S2 注意] ComfyUI 要有預覽影格必須帶 `--preview-method`（本次以命令列 `--preview-method latent2rgb` 重啟）；S2 的「啟動 ComfyUI」按鈕若只跑 `run_nvidia_gpu.bat`，需確認該 bat 是否已帶此參數，否則要另外附加。
+- [S2 已處理] 預覽需要 `--preview-method latent2rgb`：S2 提示詞的啟動指令已加上這個參數（不用 bat）；用 bat 啟動時沒有預覽，S2 要能正常生成。
+- [S2 先修正] `interrupt()` 一律先呼叫 POST /interrupt，會中斷 ComfyUI 目前正在跑的任務（可能是 Telegram Bot 的）；S2 提示詞開頭已要求改成：在 running 才 /interrupt、在 pending 只刪除。
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
+
+- 2026-11-23 公司端審查 S1.1（56c6621）：三項修正正確；發現 interrupt() 會誤中斷其他程式的任務 → 併入 S2 提示詞開頭的「先修正」；S2 啟動指令加 --preview-method latent2rgb
 
 - 2026-11-23 13:08～13:15 S1.1：修 comfy_client（WS 先連、execution_success、5 秒 history 保險、ComfyError 400 中文、預覽事件類型、pending 取消）、cli --save-preview＋UTF-8；實測快取第二次 0.69 秒、錯 ckpt 中文訊息、預覽圖可開、img2img 與 interrupt 回歸通過；ComfyUI 以 --preview-method latent2rgb 重啟
 - 2026-11-23 公司端審查 S1（eee11d7）：3 個工作流的 map 路徑全部對得上、output_node 都是 SaveImage、list_models 邏輯正確、沒有洩漏 token；發現 comfy_client 3 個問題 → 新增 docs/S1.1_修正提示詞.md
