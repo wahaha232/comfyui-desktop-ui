@@ -124,10 +124,25 @@ class FaceSwapImageTab(QWidget):
         engine_row.addWidget(self.engine_combo, 1)
         left.addLayout(engine_row)
 
-        left.addWidget(QLabel("來源臉"))
+        source_row = QHBoxLayout()
+        source_row.addWidget(QLabel("來源臉"))
+        source_row.addStretch(1)
+        self.source_clear = QPushButton("清除")
+        self.source_clear.setToolTip("清除來源臉")
+        self.source_clear.clicked.connect(self._clear_source)
+        source_row.addWidget(self.source_clear)
+        left.addLayout(source_row)
         self.source_box = ImageDropBox()
         left.addWidget(self.source_box)
-        left.addWidget(QLabel("目標圖（要被換臉的圖）"))
+
+        target_row = QHBoxLayout()
+        target_row.addWidget(QLabel("目標圖（要被換臉的圖）"))
+        target_row.addStretch(1)
+        self.target_clear = QPushButton("清除")
+        self.target_clear.setToolTip("清除目標圖")
+        self.target_clear.clicked.connect(self._clear_target)
+        target_row.addWidget(self.target_clear)
+        left.addLayout(target_row)
         self.target_box = ImageDropBox()
         self.target_box.image_changed.connect(self._target_changed)
         left.addWidget(self.target_box)
@@ -217,16 +232,26 @@ class FaceSwapImageTab(QWidget):
         self.source_box.set_image(path)
 
     def _target_changed(self, path):
-        self.original_preview.set_image(path)
+        if path:
+            self.original_preview.set_image(path)
+        else:
+            self.original_preview.clear_image()
+
+    def _clear_source(self):
+        self.source_box.clear()
+
+    def _clear_target(self):
+        self.target_box.clear()
 
     def _out_dir(self):
         return Path(self.settings.values.get("output_dir") or "") / "faceswap"
 
-    def _next_output(self):
+    def _next_output(self, target):
         out_dir = self._out_dir()
         out_dir.mkdir(parents=True, exist_ok=True)
+        suffix = Path(target).suffix or ".png"
         for index in range(1, 10000):
-            path = out_dir / f"faceswap_img_{index:05d}_.png"
+            path = out_dir / f"faceswap_img_{index:05d}_{suffix}"
             if not path.exists():
                 return path
         raise FaceFusionError("輸出檔名已滿")
@@ -254,7 +279,7 @@ class FaceSwapImageTab(QWidget):
                 self.facefusion,
                 source,
                 target,
-                self._next_output(),
+                self._next_output(target),
                 self.face_spin.value(),
                 self.enhance_check.isChecked(),
                 self,

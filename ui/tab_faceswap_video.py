@@ -323,11 +323,12 @@ class FaceSwapVideoTab(QWidget):
     def _out_dir(self):
         return Path(self.settings.values.get("output_dir") or "") / "faceswap"
 
-    def _next_output(self):
+    def _next_output(self, target):
         out_dir = self._out_dir()
         out_dir.mkdir(parents=True, exist_ok=True)
+        suffix = Path(target).suffix or ".mp4"
         for index in range(1, 10000):
-            path = out_dir / f"{self.prefix}_{index:05d}_.mp4"
+            path = out_dir / f"{self.prefix}_{index:05d}_{suffix}"
             if not path.exists():
                 return path
         raise FaceFusionError("輸出檔名已滿")
@@ -389,7 +390,7 @@ class FaceSwapVideoTab(QWidget):
         if trim is None:
             self.message.emit("起訖時間不正確")
             return
-        output = self._next_output()
+        output = self._next_output(self.video_box.path())
         worker = FaceVideoWorker(
             self.runner,
             self.source_box.path(),

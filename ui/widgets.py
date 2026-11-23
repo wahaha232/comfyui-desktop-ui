@@ -373,6 +373,7 @@ class ImageDropBox(QFrame):
         self.thumb.setAlignment(Qt.AlignCenter)
         self.thumb.setMinimumHeight(120)
         layout.addWidget(self.thumb)
+        self._placeholder = self.thumb.text()
 
     def path(self):
         return self._path
@@ -389,6 +390,12 @@ class ImageDropBox(QFrame):
         )
         self.thumb.setText(f"{Path(self._path).name}\n{image.width()}×{image.height()}")
         self.image_changed.emit(self._path)
+
+    def clear(self):
+        self._path = None
+        self.thumb.setPixmap(QPixmap())
+        self.thumb.setText(self._placeholder)
+        self.image_changed.emit("")
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
