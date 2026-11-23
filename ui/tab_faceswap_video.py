@@ -461,7 +461,7 @@ class FaceSwapVideoTab(QWidget):
 
     def _failed(self, text):
         self.progress_label.setText("失敗")
-        self.message.emit(text)
+        self.message.emit(f"換臉失敗：{text}")
 
     def _finished(self, worker):
         if worker is self._worker:

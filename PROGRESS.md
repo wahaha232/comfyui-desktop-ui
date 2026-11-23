@@ -7,14 +7,21 @@
 ## 目前狀態
 
 - 目前階段：批次完成（8/8：S2.1 ✅、S4 ✅、S3 ✅、S5-1 ✅、S5-2 ✅、S5-3 ✅、S5-4 ✅、S5-5 ✅，待使用者實機驗收）
-- 最後更新：2026-11-23 22:45
-- 最後一次 commit：UI/TG 一致化與 EXE 打包（見 git log）
+- 最後更新：2026-11-23 23:05
+- 最後一次 commit：圖片換臉雙引擎（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
 1. 實機驗收新版 EXE（全模型批次、傳圖即生圖、中文自動翻譯）與 TG Bot 新功能
 2. 使用者實機驗收 docs/reports/批次執行報告_20261123.md 的 👀 清單（程式內影片播放、FaceFusion 內容檢查、Telegram Bot 實操作、外觀）
 3. 有問題再按報告的問題清單處理
+
+## 2026-11-23 23:05 圖片換臉雙引擎（ComfyUI / FaceFusion）
+
+- 圖片換臉新增引擎下拉：ComfyUI FaceSwapONNX（預設，與 TG 相同、無 FaceFusion 內容檢查）與 FaceFusion（可選臉部編號/修臉，NSFW 可能被內容檢查擋）。
+- 兩種引擎都允許成人模式產圖，輸出 sidecar 標記 `adult=true`；FaceFusion 失敗會顯示「換臉失敗：…」對話框。
+- ComfyUI 使用「融合強度」滑桿（預設 0.85）；FaceFusion 使用臉部編號與修臉選項。
+- 驗證：ComfyUI `faceswap_onnx` 實測成功（`output/desktop_ui_faceswap_00001_.png`）；雙引擎 UI 測試 PASS；MainWindow offscreen PASS。
 
 ## 2026-11-23 22:45 UI/TG 一致化與 EXE 打包
 

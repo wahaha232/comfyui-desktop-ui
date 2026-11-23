@@ -33,7 +33,7 @@ from ui.workers import FunctionWorker, StatsWorker
 BASE_DIR = resource_dir()
 USER_DIR = user_dir()
 
-ERROR_HINTS = ("沒有回應", "錯誤", "失敗", "不存在", "逾時", "不能", "必須")
+ERROR_HINTS = ("沒有回應", "錯誤", "失敗", "不存在", "逾時", "不能", "必須", "FaceFusion", "內容檢查", "偵測不到", "節點")
 
 ADULT_STYLE = "QPushButton { background-color: #d97706; color: white; font-weight: bold; }"
 
@@ -139,7 +139,7 @@ class MainWindow(QMainWindow):
         self.img2img_tab = Img2ImgTab(
             lambda: self.client, workflows, self.settings, adult_getter
         )
-        self.face_image_tab = FaceSwapImageTab(self.settings)
+        self.face_image_tab = FaceSwapImageTab(self.settings, lambda: self.client, workflows)
         self.face_video_tab = FaceSwapVideoTab(self.settings)
         self.caption_tab = TaggerTab(lambda: self.client, workflows, self.settings)
         self.history_tab = HistoryTab(self.settings)

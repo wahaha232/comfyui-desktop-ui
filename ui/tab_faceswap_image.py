@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal, QThread
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -14,13 +15,42 @@ from PySide6.QtWidgets import (
 )
 
 from core.facefusion_runner import FaceFusionError, FaceFusionRunner
-from core.sidecar import write_sidecar
-from ui.widgets import ImagePreview, SafeImageDropBox
+from core.sidecar import is_adult, write_sidecar
+from core.workflow_runner import WorkflowRunner
+from ui.widgets import ImageDropBox, ImagePreview, LabeledSlider
+from ui.workers import friendly_error
 
 WARNING = "僅限本人或已取得同意者的臉"
 
 
-class FaceImageWorker(QThread):
+class ComfyFaceWorker(QThread):
+    ok = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, runner, values, parent=None):
+        super().__init__(parent)
+        self.runner = runner
+        self.values = dict(values)
+
+    def cancel(self):
+        try:
+            self.runner.client.interrupt()
+        except Exception:
+            pass
+
+    def run(self):
+        try:
+            outputs = self.runner.run("faceswap_onnx", self.values)
+        except Exception as exc:
+            self.failed.emit(friendly_error(exc))
+            return
+        if not outputs:
+            self.failed.emit("ComfyUI 沒有回傳圖片（請確認 FaceSwapONNX 節點已載入）")
+            return
+        self.ok.emit(outputs[0])
+
+
+class FaceFusionImageWorker(QThread):
     ok = Signal(str)
     failed = Signal(str)
 
@@ -56,14 +86,16 @@ class FaceSwapImageTab(QWidget):
     send_to_img2img = Signal(str)
 
     tab_key = "faceswap_image"
-    prefix = "faceswap_img"
 
-    def __init__(self, settings, parent=None):
+    def __init__(self, settings, client_getter, workflows_dir, parent=None):
         super().__init__(parent)
         self.settings = settings
-        self.runner = FaceFusionRunner()
+        self.client_getter = client_getter
+        self.workflows_dir = Path(workflows_dir)
+        self.facefusion = FaceFusionRunner()
         self._worker = None
         self._result = None
+        self._adult = False
         self._build()
         self._restore_state()
 
@@ -83,17 +115,29 @@ class FaceSwapImageTab(QWidget):
         left_scroll.setWidget(left_widget)
         left_scroll.setMinimumWidth(320)
 
+        engine_row = QHBoxLayout()
+        engine_row.addWidget(QLabel("引擎"))
+        self.engine_combo = QComboBox()
+        self.engine_combo.addItem("ComfyUI FaceSwapONNX（與 TG 相同）", "comfy")
+        self.engine_combo.addItem("FaceFusion（含內容檢查）", "facefusion")
+        self.engine_combo.currentIndexChanged.connect(self._engine_changed)
+        engine_row.addWidget(self.engine_combo, 1)
+        left.addLayout(engine_row)
+
         left.addWidget(QLabel("來源臉"))
-        self.source_box = SafeImageDropBox()
-        self.source_box.rejected.connect(self._rejected)
+        self.source_box = ImageDropBox()
         left.addWidget(self.source_box)
         left.addWidget(QLabel("目標圖（要被換臉的圖）"))
-        self.target_box = SafeImageDropBox()
-        self.target_box.rejected.connect(self._rejected)
+        self.target_box = ImageDropBox()
         self.target_box.image_changed.connect(self._target_changed)
         left.addWidget(self.target_box)
 
-        face_row = QHBoxLayout()
+        self.blend_slider = LabeledSlider("融合強度", 0, 1, 0.05, 0.85, decimals=2)
+        left.addWidget(self.blend_slider)
+
+        self.face_widget = QWidget()
+        face_row = QHBoxLayout(self.face_widget)
+        face_row.setContentsMargins(0, 0, 0, 0)
         face_row.addWidget(QLabel("臉部編號（-1 = 全部）"))
         self.face_spin = QSpinBox()
         self.face_spin.setRange(-1, 9)
@@ -101,11 +145,16 @@ class FaceSwapImageTab(QWidget):
         self.face_spin.setToolTip("0 = 第一張臉（依左上到右下排序），-1 = 全部")
         face_row.addWidget(self.face_spin)
         face_row.addStretch(1)
-        left.addLayout(face_row)
+        left.addWidget(self.face_widget)
 
         self.enhance_check = QCheckBox("修臉（Face enhancer）")
         self.enhance_check.setChecked(True)
         left.addWidget(self.enhance_check)
+
+        self.engine_info = QLabel()
+        self.engine_info.setWordWrap(True)
+        self.engine_info.setStyleSheet("color:#9bd4ff;")
+        left.addWidget(self.engine_info)
         left.addStretch(1)
 
         row = QHBoxLayout()
@@ -145,6 +194,21 @@ class FaceSwapImageTab(QWidget):
         body.addWidget(left_scroll, 5)
         body.addLayout(right, 7)
         layout.addLayout(body, 1)
+        self._engine_changed()
+
+    def _engine(self):
+        return self.engine_combo.currentData() or "comfy"
+
+    def _engine_changed(self):
+        comfy = self._engine() == "comfy"
+        self.blend_slider.setVisible(comfy)
+        self.face_widget.setVisible(not comfy)
+        self.enhance_check.setVisible(not comfy)
+        self.engine_info.setText(
+            "ComfyUI：與 TG /faceswap 相同，允許成人模式產圖，沒有 FaceFusion 內容檢查。"
+            if comfy
+            else "FaceFusion：可指定臉部與修臉；NSFW 圖可能被內容檢查擋下。"
+        )
 
     def set_target_image(self, path):
         self.target_box.set_image(path)
@@ -155,9 +219,6 @@ class FaceSwapImageTab(QWidget):
     def _target_changed(self, path):
         self.original_preview.set_image(path)
 
-    def _rejected(self, _path):
-        self.message.emit("成人模式產生的圖不能用於換臉")
-
     def _out_dir(self):
         return Path(self.settings.values.get("output_dir") or "") / "faceswap"
 
@@ -165,7 +226,7 @@ class FaceSwapImageTab(QWidget):
         out_dir = self._out_dir()
         out_dir.mkdir(parents=True, exist_ok=True)
         for index in range(1, 10000):
-            path = out_dir / f"{self.prefix}_{index:05d}_.png"
+            path = out_dir / f"faceswap_img_{index:05d}_.png"
             if not path.exists():
                 return path
         raise FaceFusionError("輸出檔名已滿")
@@ -179,16 +240,25 @@ class FaceSwapImageTab(QWidget):
         if not source or not target:
             self.message.emit("請先選擇來源臉與目標圖")
             return
-        output = self._next_output()
-        worker = FaceImageWorker(
-            self.runner,
-            source,
-            target,
-            output,
-            self.face_spin.value(),
-            self.enhance_check.isChecked(),
-            self,
-        )
+        self._adult = is_adult(source) or is_adult(target)
+        if self._engine() == "comfy":
+            values = {
+                "target_image": target,
+                "source_face": source,
+                "blend": self.blend_slider.value(),
+            }
+            runner = WorkflowRunner(self.client_getter(), self.workflows_dir)
+            worker = ComfyFaceWorker(runner, values, self)
+        else:
+            worker = FaceFusionImageWorker(
+                self.facefusion,
+                source,
+                target,
+                self._next_output(),
+                self.face_spin.value(),
+                self.enhance_check.isChecked(),
+                self,
+            )
         worker.ok.connect(self._done)
         worker.failed.connect(self._failed)
         worker.finished.connect(lambda w=worker: self._finished(w))
@@ -207,22 +277,25 @@ class FaceSwapImageTab(QWidget):
         self._result = path
         self.result_preview.set_image(path)
         self.to_img_button.setEnabled(True)
-        write_sidecar(
-            path,
-            {
-                "workflow": "faceswap_image",
-                "adult": False,
-                "source_image": self.source_box.path(),
-                "target_image": self.target_box.path(),
-                "face_index": self.face_spin.value(),
-                "enhance": self.enhance_check.isChecked(),
-                "images": [str(path)],
-            },
-        )
+        engine = self._engine()
+        meta = {
+            "workflow": "faceswap_comfy" if engine == "comfy" else "faceswap_image",
+            "adult": bool(self._adult),
+            "engine": engine,
+            "source_image": self.source_box.path(),
+            "target_image": self.target_box.path(),
+            "images": [str(path)],
+        }
+        if engine == "comfy":
+            meta["blend"] = self.blend_slider.value()
+        else:
+            meta["face_index"] = self.face_spin.value()
+            meta["enhance"] = self.enhance_check.isChecked()
+        write_sidecar(path, meta)
         self.message.emit(f"換臉完成：{Path(path).name}")
 
     def _failed(self, text):
-        self.message.emit(text)
+        self.message.emit(f"換臉失敗：{text}")
 
     def _finished(self, worker):
         if worker is self._worker:
@@ -244,7 +317,10 @@ class FaceSwapImageTab(QWidget):
         return worker.wait(int(timeout_ms))
 
     def _open_folder(self):
-        folder = self._out_dir()
+        if self._result and Path(self._result).exists():
+            folder = Path(self._result).parent
+        else:
+            folder = Path(self.settings.values.get("output_dir") or "")
         folder.mkdir(parents=True, exist_ok=True)
         os.startfile(str(folder))
 
@@ -254,6 +330,11 @@ class FaceSwapImageTab(QWidget):
 
     def _restore_state(self):
         state = self.settings.get_tab(self.tab_key) or {}
+        engine = str(state.get("engine") or "comfy")
+        index = self.engine_combo.findData(engine)
+        if index >= 0:
+            self.engine_combo.setCurrentIndex(index)
+        self.blend_slider.set_value(float(state.get("blend", 0.85) or 0.85))
         self.face_spin.setValue(int(state.get("face_index", 0) or 0))
         self.enhance_check.setChecked(bool(state.get("enhance", True)))
         source = str(state.get("source_image") or "")
@@ -267,8 +348,10 @@ class FaceSwapImageTab(QWidget):
         self.settings.set_tab(
             self.tab_key,
             {
+                "engine": self._engine(),
                 "source_image": self.source_box.path() or "",
                 "target_image": self.target_box.path() or "",
+                "blend": self.blend_slider.value(),
                 "face_index": self.face_spin.value(),
                 "enhance": self.enhance_check.isChecked(),
             },
