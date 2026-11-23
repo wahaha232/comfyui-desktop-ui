@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -72,6 +73,7 @@ class GenerateTab(QWidget):
         left_scroll.setWidget(left_widget)
         left_scroll.setMinimumWidth(360)
 
+        left.addLayout(self._preset_row())
         left.addLayout(self._model_row())
         left.addWidget(self._build_extra_top())
         left.addWidget(QLabel("正向提示詞"))
@@ -141,6 +143,103 @@ class GenerateTab(QWidget):
         layout.addWidget(QLabel(text))
         layout.addWidget(widget)
         return box
+
+    def _preset_row(self):
+        row = QHBoxLayout()
+        row.addWidget(QLabel("預設組"))
+        self.preset_combo = QComboBox()
+        self.preset_combo.setEditable(False)
+        self.preset_combo.activated.connect(self._load_preset)
+        row.addWidget(self.preset_combo, 1)
+        save = QPushButton("儲存")
+        save.setToolTip("把目前參數存成預設組")
+        save.clicked.connect(self._save_preset)
+        delete = QPushButton("刪除")
+        delete.clicked.connect(self._delete_preset)
+        row.addWidget(save)
+        row.addWidget(delete)
+        self._reload_presets()
+        return row
+
+    def _preset_store(self):
+        presets = self.settings.values.get("presets")
+        if not isinstance(presets, dict):
+            presets = {}
+            self.settings.values["presets"] = presets
+        return presets
+
+    def _tab_presets(self):
+        store = self._preset_store()
+        bucket = store.get(self.tab_key)
+        if not isinstance(bucket, dict):
+            bucket = {}
+            store[self.tab_key] = bucket
+        return bucket
+
+    def _reload_presets(self, keep=None):
+        if not hasattr(self, "preset_combo"):
+            return
+        bucket = self._tab_presets()
+        current = keep if keep is not None else self.preset_combo.currentText()
+        self.preset_combo.blockSignals(True)
+        self.preset_combo.clear()
+        self.preset_combo.addItems(sorted(bucket.keys()))
+        index = self.preset_combo.findText(current)
+        if index >= 0:
+            self.preset_combo.setCurrentIndex(index)
+        self.preset_combo.blockSignals(False)
+
+    def _preset_values(self):
+        values = self._values()
+        values["size"] = self._selected_size_name()
+        values["count"] = self.count_spin.value()
+        return values
+
+    def _save_preset(self):
+        name, ok = QInputDialog.getText(self, "儲存預設組", "名稱：", text=self.preset_combo.currentText())
+        name = (name or "").strip()
+        if not ok or not name:
+            return
+        bucket = self._tab_presets()
+        bucket[name] = self._preset_values()
+        try:
+            self.settings.save()
+        except OSError:
+            pass
+        self._reload_presets(keep=name)
+        self.message.emit(f"已儲存預設組：{name}")
+
+    def _delete_preset(self):
+        name = self.preset_combo.currentText()
+        if not name:
+            self.message.emit("請先選擇預設組")
+            return
+        bucket = self._tab_presets()
+        if name not in bucket:
+            return
+        del bucket[name]
+        try:
+            self.settings.save()
+        except OSError:
+            pass
+        self._reload_presets(keep="")
+        self.message.emit(f"已刪除預設組：{name}")
+
+    def _load_preset(self, _index=None):
+        name = self.preset_combo.currentText()
+        bucket = self._tab_presets()
+        state = bucket.get(name)
+        if not isinstance(state, dict):
+            return
+        self._apply_state(dict(state))
+        self._apply_pending_model()
+        input_image = str(state.get("input_image") or "")
+        if input_image and hasattr(self, "set_input_image"):
+            from pathlib import Path
+
+            if Path(input_image).exists():
+                self.set_input_image(input_image)
+        self.message.emit(f"已套用預設組：{name}")
 
     def _model_row(self):
         row = QHBoxLayout()

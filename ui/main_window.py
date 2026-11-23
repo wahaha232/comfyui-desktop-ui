@@ -4,6 +4,7 @@ from pathlib import Path
 import qtawesome as qta
 from PySide6.QtCore import QByteArray, QSize, Qt
 from PySide6.QtWidgets import (
+    QDockWidget,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -24,6 +25,7 @@ from ui.tab_img2img import Img2ImgTab
 from ui.tab_settings import SettingsTab
 from ui.tab_tagger import TaggerTab
 from ui.tab_txt2img import Txt2ImgTab
+from ui.queue_panel import QueuePanel
 from ui.widgets import ProgressBar
 from ui.workers import FunctionWorker, StatsWorker
 
@@ -69,6 +71,15 @@ class MainWindow(QMainWindow):
 
         self.statusBar().addWidget(self.progress, 1)
         self.statusBar().setSizeGripEnabled(True)
+        self.queue_panel = QueuePanel(lambda: self.client)
+        self.queue_panel.message.connect(self._on_message)
+        self.queue_dock = QDockWidget("佇列", self)
+        self.queue_dock.setObjectName("queue_dock")
+        self.queue_dock.setWidget(self.queue_panel)
+        self.queue_dock.setAllowedAreas(Qt.RightDockWidgetArea | Qt.LeftDockWidgetArea)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.queue_dock)
+        self.queue_dock.hide()
+        self.progress.queue_label.clicked.connect(self._toggle_queue_dock)
 
         self._start_stats()
         self._update_power_button()
@@ -348,6 +359,12 @@ class MainWindow(QMainWindow):
 
     def _refresh_queue(self):
         pass
+
+    def _toggle_queue_dock(self):
+        visible = not self.queue_dock.isVisible()
+        self.queue_dock.setVisible(visible)
+        if visible:
+            self.queue_panel.refresh()
 
     def _apply_theme(self, key):
         from ui.theme import apply_theme

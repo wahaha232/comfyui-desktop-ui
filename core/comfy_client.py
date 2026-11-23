@@ -202,6 +202,12 @@ class ComfyClient:
     def clear_queue(self):
         return self._post("/queue", {"clear": True})
 
+    def delete_queued(self, prompt_ids):
+        ids = [str(pid) for pid in prompt_ids if pid]
+        if not ids:
+            return {}
+        return self._post("/queue", {"delete": ids})
+
     def get_queue(self):
         return self._get("/queue")
 

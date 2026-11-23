@@ -315,6 +315,19 @@ class LabeledSlider(QWidget):
         self._update_label(self._to_value(position))
 
 
+class ClickableLabel(QLabel):
+    clicked = Signal()
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
 class ProgressBar(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -332,8 +345,9 @@ class ProgressBar(QWidget):
         self.bar.setTextVisible(False)
         self.eta_label = QLabel("")
         self.eta_label.setMinimumWidth(90)
-        self.queue_label = QLabel("佇列 0")
+        self.queue_label = ClickableLabel("佇列 0")
         self.queue_label.setMinimumWidth(70)
+        self.queue_label.setToolTip("點一下打開佇列面板")
         layout.addWidget(self.node_label)
         layout.addWidget(self.bar, 1)
         layout.addWidget(self.eta_label)
