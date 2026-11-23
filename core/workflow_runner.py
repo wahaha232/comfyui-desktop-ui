@@ -61,7 +61,7 @@ class WorkflowRunner:
         fields = mapping.get("fields") or {}
         vals = dict(values or {})
 
-        for key in ("input_image", "source_face", "target_image", "image"):
+        for key in ("input_image", "source_face", "target_image", "image", "mask_image"):
             if vals.get(key):
                 vals[key] = self.client.upload_image(vals[key])
 

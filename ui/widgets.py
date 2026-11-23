@@ -1,8 +1,16 @@
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QImage, QPixmap
+from PySide6.QtCore import QPointF, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QDragEnterEvent,
+    QDropEvent,
+    QImage,
+    QPainter,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -24,6 +32,235 @@ VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 def load_qimage(path):
     image = QImage(str(path))
     return None if image.isNull() else image
+
+
+class MaskCanvas(QWidget):
+    mask_changed = Signal(bool)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._image = QImage()
+        self._mask = QImage()
+        self._overlay = QImage()
+        self._zoom = 1.0
+        self._offset = QPointF(0, 0)
+        self._brush = 40
+        self._eraser = False
+        self._painting = False
+        self._panning = False
+        self._pan_start = QPointF(0, 0)
+        self._has_mask = False
+        self._fit = True
+        self.setMinimumSize(320, 260)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setMouseTracking(True)
+
+    def has_image(self):
+        return not self._image.isNull()
+
+    def image_size(self):
+        return self._image.size()
+
+    def has_mask(self):
+        return self._has_mask
+
+    def set_image(self, path):
+        image = load_qimage(path)
+        if image is None:
+            return
+        self._image = image
+        self._mask = QImage(image.size(), QImage.Format_Grayscale8)
+        self._mask.fill(0)
+        self._overlay = QImage(image.size(), QImage.Format_ARGB32)
+        self._overlay.fill(0)
+        self._has_mask = False
+        self._fit = True
+        self._fit_view()
+        self.mask_changed.emit(False)
+        self.update()
+
+    def set_brush_size(self, value):
+        self._brush = max(1, int(value))
+
+    def set_eraser(self, eraser):
+        self._eraser = bool(eraser)
+
+    def clear_mask(self):
+        if self._mask.isNull():
+            return
+        self._mask.fill(0)
+        self._overlay.fill(0)
+        self._has_mask = False
+        self.mask_changed.emit(False)
+        self.update()
+
+    def invert_mask(self):
+        if self._mask.isNull():
+            return
+        self._mask.invertPixels()
+        self._has_mask = self._contains_white()
+        overlay = QImage(self._mask.size(), QImage.Format_ARGB32)
+        overlay.fill(0)
+        painter = QPainter(overlay)
+        painter.drawImage(0, 0, self._mask)
+        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        painter.fillRect(overlay.rect(), QColor(255, 40, 40, 150))
+        painter.end()
+        self._overlay = overlay
+        self.mask_changed.emit(self._has_mask)
+        self.update()
+
+    def _contains_white(self):
+        if self._mask.isNull():
+            return False
+        data = bytes(self._mask.constBits())
+        return data.count(255) > 0
+
+    def export_mask(self, path):
+        if self._mask.isNull():
+            return None
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not self._mask.save(str(path), "PNG"):
+            return None
+        return str(path)
+
+    def _fit_view(self):
+        if self._image.isNull():
+            return
+        width = max(1, self.width() - 8)
+        height = max(1, self.height() - 8)
+        self._zoom = min(width / self._image.width(), height / self._image.height())
+        self._offset = QPointF(
+            (self.width() - self._image.width() * self._zoom) / 2,
+            (self.height() - self._image.height() * self._zoom) / 2,
+        )
+
+    def _to_image(self, point):
+        return QPointF(
+            (point.x() - self._offset.x()) / self._zoom,
+            (point.y() - self._offset.y()) / self._zoom,
+        )
+
+    def _paint_at(self, point, erase=None):
+        if self._mask.isNull():
+            return
+        erase = self._eraser if erase is None else erase
+        radius = max(1.0, (self._brush / 2) / max(0.02, self._zoom))
+        bounds = QRect(0, 0, self._mask.width(), self._mask.height())
+        painter = QPainter(self._mask)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setClipRect(bounds)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0) if erase else QColor(255, 255, 255))
+        painter.drawEllipse(point, radius, radius)
+        painter.end()
+        overlay = QPainter(self._overlay)
+        overlay.setRenderHint(QPainter.Antialiasing, True)
+        overlay.setClipRect(bounds)
+        overlay.setPen(Qt.NoPen)
+        if erase:
+            overlay.setCompositionMode(QPainter.CompositionMode_Clear)
+            overlay.setBrush(QColor(0, 0, 0, 255))
+        else:
+            overlay.setBrush(QColor(255, 40, 40, 150))
+        overlay.drawEllipse(point, radius, radius)
+        overlay.end()
+        if not erase:
+            self._has_mask = True
+        else:
+            self._has_mask = self._contains_white()
+        self.mask_changed.emit(self._has_mask)
+        self.update()
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(24, 24, 24))
+        if self._image.isNull():
+            painter.setPen(QColor(160, 160, 160))
+            painter.drawText(self.rect(), Qt.AlignCenter, "尚未載入圖片")
+            painter.end()
+            return
+        painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+        target = QRect(
+            int(self._offset.x()),
+            int(self._offset.y()),
+            max(1, int(self._image.width() * self._zoom)),
+            max(1, int(self._image.height() * self._zoom)),
+        )
+        painter.drawImage(target, self._image)
+        if self._has_mask:
+            painter.drawImage(target, self._overlay)
+        painter.setPen(QPen(QColor(200, 200, 200), 1))
+        painter.drawRect(target)
+        painter.end()
+
+    def resizeEvent(self, event):
+        if self._fit:
+            self._fit_view()
+        super().resizeEvent(event)
+
+    def wheelEvent(self, event):
+        if self._image.isNull():
+            return
+        factor = 1.25 if event.angleDelta().y() > 0 else 0.8
+        new_zoom = max(0.05, min(12.0, self._zoom * factor))
+        anchor = event.position()
+        image_point = self._to_image(anchor)
+        self._zoom = new_zoom
+        self._fit = False
+        self._offset = QPointF(
+            anchor.x() - image_point.x() * self._zoom,
+            anchor.y() - image_point.y() * self._zoom,
+        )
+        self.update()
+
+    def mousePressEvent(self, event):
+        if self._image.isNull():
+            return
+        if event.button() == Qt.LeftButton and event.modifiers() & Qt.ShiftModifier:
+            self._eraser = True
+        if event.button() == Qt.MiddleButton or (
+            event.button() == Qt.LeftButton and self._space_down()
+        ):
+            self._panning = True
+            self._pan_start = event.position()
+            self.setCursor(Qt.ClosedHandCursor)
+            return
+        if event.button() == Qt.LeftButton:
+            self._painting = True
+            self._paint_at(self._to_image(event.position()))
+
+    def mouseMoveEvent(self, event):
+        if self._panning:
+            delta = event.position() - self._pan_start
+            self._pan_start = event.position()
+            self._offset += delta
+            self.update()
+            return
+        if self._painting:
+            self._paint_at(self._to_image(event.position()))
+
+    def mouseReleaseEvent(self, event):
+        if self._panning:
+            self._panning = False
+            self.setCursor(Qt.ArrowCursor)
+            return
+        if self._painting:
+            self._painting = False
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Space:
+            self._space_down_flag = True
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event):
+        if event.key() == Qt.Key_Space:
+            self._space_down_flag = False
+        super().keyReleaseEvent(event)
+
+    def _space_down(self):
+        return bool(getattr(self, "_space_down_flag", False))
 
 
 class ImagePreview(QLabel):

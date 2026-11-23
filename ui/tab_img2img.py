@@ -1,17 +1,17 @@
 import json
+import time
 from pathlib import Path
 
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 from PySide6.QtGui import QImage
 
 from core.workflow_runner import WorkflowRunner
 from ui.generate_tab import GenerateTab
-from ui.widgets import ImageDropBox, LabeledSlider
+from ui.widgets import ImageDropBox, LabeledSlider, MaskCanvas
 from ui.workers import FunctionWorker
 
 
 class Img2ImgTab(GenerateTab):
-    workflow_name = "img2img"
     tab_key = "img2img"
     default_preset = "沿用原圖"
 
@@ -26,7 +26,73 @@ class Img2ImgTab(GenerateTab):
         self.reverse_button.clicked.connect(self._reverse_input)
         layout.addWidget(self.drop_box)
         layout.addWidget(self.reverse_button)
+        self.inpaint_check = QCheckBox("局部重繪（先畫遮罩）")
+        self.inpaint_check.setToolTip("打開後在圖上畫遮罩，生成時只重繪白色區域")
+        self.inpaint_check.toggled.connect(self._inpaint_toggled)
+        layout.addWidget(self.inpaint_check)
+
+        self.inpaint_tools = QWidget()
+        tools = QVBoxLayout(self.inpaint_tools)
+        tools.setContentsMargins(0, 0, 0, 0)
+        self.brush_slider = LabeledSlider("筆刷大小", 5, 200, 1, 60, decimals=0)
+        self.brush_slider.valueChanged.connect(self._brush_changed)
+        tools.addWidget(self.brush_slider)
+        tool_row = QHBoxLayout()
+        self.eraser_button = QPushButton("橡皮擦")
+        self.eraser_button.setCheckable(True)
+        self.eraser_button.toggled.connect(self._eraser_toggled)
+        clear_button = QPushButton("清除")
+        clear_button.clicked.connect(lambda: self.mask_canvas.clear_mask())
+        invert_button = QPushButton("反轉")
+        invert_button.clicked.connect(lambda: self.mask_canvas.invert_mask())
+        tool_row.addWidget(self.eraser_button)
+        tool_row.addWidget(clear_button)
+        tool_row.addWidget(invert_button)
+        tool_row.addStretch(1)
+        tools.addLayout(tool_row)
+        self.mask_canvas = MaskCanvas()
+        self.mask_canvas.setMinimumHeight(300)
+        tools.addWidget(self.mask_canvas)
+        self.inpaint_tools.setVisible(False)
+        layout.addWidget(self.inpaint_tools)
         return box
+
+    def _inpaint_toggled(self, checked):
+        self.inpaint_tools.setVisible(checked)
+        if checked:
+            path = self.drop_box.path()
+            if path:
+                self.mask_canvas.set_image(path)
+            self.message.emit("局部重繪：在圖上畫要重繪的地方（白色＝重繪）")
+        self.mask_canvas.set_eraser(self.eraser_button.isChecked())
+        self.mask_canvas.set_brush_size(self.brush_slider.value())
+
+    def _brush_changed(self, value):
+        self.mask_canvas.set_brush_size(value)
+
+    def _eraser_toggled(self, checked):
+        self.mask_canvas.set_eraser(checked)
+
+    @property
+    def workflow_name(self):
+        if getattr(self, "inpaint_check", None) is not None and self.inpaint_check.isChecked():
+            return "inpaint"
+        return "img2img"
+
+    def generate(self):
+        if self.inpaint_check.isChecked():
+            if not self.drop_box.path():
+                self.message.emit("局部重繪需要先選輸入圖片")
+                return
+            if not self.mask_canvas.has_mask():
+                self.message.emit("請先在圖上畫遮罩")
+                return
+        super().generate()
+
+    def _mask_path(self):
+        out_dir = Path(self.settings.values.get("output_dir") or "") / ".masks"
+        stamp = time.strftime("%Y%m%d_%H%M%S") + f"_{int(time.time() * 1000) % 1000:03d}"
+        return out_dir / f"mask_{stamp}.png"
 
     def _reverse_input(self):
         path = self.drop_box.path()
@@ -94,6 +160,8 @@ class Img2ImgTab(GenerateTab):
         return super()._current_size()
 
     def _input_changed(self, path):
+        if getattr(self, "mask_canvas", None) is not None and self.inpaint_check.isChecked():
+            self.mask_canvas.set_image(path)
         if self._selected_size_name() == "沿用原圖":
             self._size_selected("沿用原圖")
 
@@ -103,6 +171,15 @@ class Img2ImgTab(GenerateTab):
     def _collect_extra(self, values):
         values["input_image"] = self.drop_box.path()
         values["denoise"] = float(self.denoise_slider.value())
+        if self.inpaint_check.isChecked():
+            mask_path = self.mask_canvas.export_mask(self._mask_path())
+            if mask_path:
+                values["mask_image"] = mask_path
+                values["denoise"] = 1.0
+                size = self.mask_canvas.image_size()
+                if not size.isEmpty():
+                    values["width"] = size.width()
+                    values["height"] = size.height()
 
     def _input_sidecar_adult(self):
         path = self.drop_box.path()

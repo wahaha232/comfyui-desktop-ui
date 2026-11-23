@@ -27,6 +27,7 @@ from ui.widgets import IMAGE_SUFFIXES, ImagePreview
 KIND_NAMES = {
     "txt2img": "文生圖",
     "img2img": "圖生圖",
+    "inpaint": "圖生圖",
     "faceswap_image": "換臉",
     "faceswap_video": "換臉",
 }
@@ -419,7 +420,8 @@ class HistoryTab(QWidget):
         params = sidecar.get("params") if isinstance(sidecar, dict) else None
         if not params:
             params = parse_embedded_prompt(self._current["path"]) or {}
-        kind = "img2img" if self._current.get("workflow") == "img2img" else "txt2img"
+        workflow = self._current.get("workflow")
+        kind = "img2img" if workflow in ("img2img", "inpaint") else "txt2img"
         if not params:
             self.message.emit("這張圖沒有可還原的參數")
             return
