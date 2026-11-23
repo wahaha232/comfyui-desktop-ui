@@ -6,22 +6,22 @@
 
 ## 目前狀態
 
-- 目前階段：批次執行中（S2.1 ✅，下一步 S4）
-- 最後更新：2026-11-23 18:38
-- 最後一次 commit：S2.1（見 git log）
+- 目前階段：批次執行中（S2.1 ✅、S4 ✅，下一步 S3）
+- 最後更新：2026-11-23 18:36
+- 最後一次 commit：S4（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 執行 docs/S4_提示詞.md 的 text 區塊（反推分頁；WD14 標籤模型第一次會下載，要確認下載到 G:）
-2. 之後 docs/S3_提示詞.md（前提已達成：S2.1 第 2 項驗收通過）
+1. 執行 docs/S3_提示詞.md 的 text 區塊（換臉；FaceFusion 在 G:\FaceResearch）
+2. 之後 docs/S5_提示詞.md 的 S5-1～S5-5
 3. 每步結束更新 PROGRESS.md 與 docs/reports/批次執行報告_20261123.md 並 commit＋push
 
 ## 批次執行（開始 2026-11-23 18:00）
 
 | 步驟 | 狀態 |
 |---|---|
-| S2.1 | ✅ 18:00～18:38 |
-| S4 | ⬜ |
+| S2.1 | ✅ 18:00～18:12 |
+| S4 | ✅ 18:14～18:36 |
 | S3 | ⬜ |
 | S5-1 | ⬜ |
 | S5-2 | ⬜ |
@@ -29,7 +29,7 @@
 | S5-4 | ⬜ |
 | S5-5 | ⬜ |
 
-- 下一個：S4（docs\S4_提示詞.md）
+- 下一個：S3（docs\S3_提示詞.md）
 
 ## 階段進度
 
@@ -40,7 +40,7 @@
 | S1 核心層 | ✅ 完成 2026-11-23（S1.1 修正完成） | workflows＋map＋core 完成；S1.1：WS 先連線＋execution_success＋5 秒 /history 保險、ComfyError 400 中文節點錯誤、預覽只收類型 1、pending 取消刪除、cli --save-preview；全部實測通過 |
 | S2 文生圖 / 圖生圖 / 成人模式 | ✅ 完成 2026-11-23（S2.1 修正完成） | 程式＋實機驗收全部通過（A1～A3、B1～B5、C1～C7、D1～D2）；S2.1：TEMP 指到 G:、adult 經圖生圖保留、關窗確認＋中斷、太早中斷有效；23 項自動驗收＋中斷隔離回歸全 PASS |
 | S3 換臉（FaceFusion） | ⬜ 未開始 | |
-| S4 反推 | ⬜ 未開始 | |
+| S4 反推 | ✅ 完成 2026-11-23 | WD14 Tagger 分頁＋run_text；10 項自動驗收全 PASS（首次 5.3 秒、第二次 0.21 秒；門檻 0.9 標籤 36→3；排除標籤有效；送到文生圖生成後反推有 25 個共同標籤） |
 | S5 P1 功能 | ⬜ 未開始 | |
 
 狀態：⬜ 未開始、🟡 進行中、✅ 完成、⛔ 卡住
@@ -67,6 +67,11 @@
 - S2 離線與無預覽實測：關掉 ComfyUI 後生成→中文「ComfyUI 沒有回應，請按右上角啟動」、按鈕恢復；以不含 --preview-method 的指令啟動 ComfyUI 仍可正常出圖（預覽影格照樣有 2 張）；按 UI「啟動 ComfyUI」可恢復連線（目前 PID 21380，帶 latent2rgb）
 - S2 主題實測：設定分頁切深色/淺色 stylesheet 30728/30716 字元、切回正常，theme 存到 config.local.json
 - S1 實測輸出：`output\desktop_ui_txt2img_00001_.png`、`output\desktop_ui_img2img_00001_.png`；interrupt() 實測 running 1→0、無輸出
+- S4 WD14Tagger|pysssss 實測欄位：image（IMAGE，必填）、model（下拉，預設 `wd-v1-4-moat-tagger-v2`，共 11 個 v3/v2 模型）、threshold（FLOAT 預設 0.35，0～1 步 0.05）、character_threshold（0.85）、replace_underscore（false）、trailing_comma（false）、exclude_tags（STRING 空字串）；`output`=["STRING"]、`output_node`=true
+- S4 /history 的 WD14 文字在 `outputs["2"]["tags"][0]`（範例：`1girl, solo, long_hair, ...`）；`WorkflowRunner.run_text(name, values)` 取這裡的文字
+- S4 標籤模型位置：`G:\ComfyUI\ComfyUI\custom_nodes\ComfyUI-WD14-Tagger\models\wd-v1-4-moat-tagger-v2.onnx`（326,197,340 bytes），同資料夾另有 `selected_tags.csv`（253,906 bytes，另複製一份 `wd-v1-4-moat-tagger-v2.csv`）；都在 G: 底下
+- S4 反推工作流：`workflows\tagger_wd14.json`（1=LoadImage、2=WD14Tagger|pysssss）、`tagger_wd14.map.json`；`ui\tab_tagger.py`（反推分頁，取代空白頁）；圖生圖多「反推目前輸入圖」按鈕；反推參數存在 config.local.json 的 tab `tagger`
+- S4 實測（offscreen，`G:\ComfyUI\_temp\s4_test.py`）：首次反推 5.30 秒（模型載入）、第二次 0.21 秒；門檻 0.9 標籤 36→3；排除 `blush, skirt` 有效；送到文生圖生成後再反推有 25 個共同標籤；文生圖結果按「反推」會切到反推分頁並自動開始
 - S2.1 `core\comfy_process._env()` 改為直接指定（不用 setdefault）TEMP/TMP=G:\ComfyUI\_temp、HF_HOME=G:\ComfyUI\_cache\huggingface、PIP_CACHE_DIR=G:\ComfyUI\_cache\pip，並自動建立資料夾；實測用程式重啟 ComfyUI（PID 42736）後，以 python_embeded＋psutil 讀該程序環境變數，三項都是 G:
 - S2.1 圖生圖 adult 規則：輸出的 adult = 成人模式開關 OR 輸入圖 sidecar 的 adult（`ui\tab_img2img._input_sidecar_adult`）；sidecar 多記 `source_image`、`source_adult`（無 sidecar 時 source_adult=null，輸出 adult 只看開關）
 - S2.1 關窗：`MainWindow.closeEvent` 若有 GenerateWorker 在跑，跳「目前有任務正在生成，關閉會中斷它。確定要關閉嗎？」；確定→`GenerateTab.interrupt_and_wait(10000)` 等 worker 結束再關
@@ -82,10 +87,12 @@
 - [S2 已處理] 預覽需要 `--preview-method latent2rgb`：S2 的啟動按鈕已帶此參數；實測用 bat 式啟動（無此參數）也能生成，只是預覽不保證。
 - [S2 已處理] `interrupt()` 會誤中斷別人任務：已改成先查 /queue（見上），並用兩個 client 實測。
 - [S2.1 待觀察] 用 `ComfyProcess.start(wait=180)` 重啟 ComfyUI 時回傳 `timeout`，但程序有起來、約 3 分多鐘後 `/system_stats` 才 200；目前判斷是這台機器啟動較慢（不是本次改動造成，重啟前後同一套指令），S4 若再遇到就量測啟動時間。
+- [S4 需注意] WD14 節點自己下載標籤模型時，aiohttp 兩次都在 300 秒逾時（`asyncio.TimeoutError`，約 0.5 MB/s，檔案被截斷），且缺少 `selected_tags.csv` 時會重下 onnx；本次改用 `curl -C -` 續傳補齊 326,197,340 bytes＋手動放 `selected_tags.csv` 後正常。之後換模型可能重現（新模型第一次要下載），必要時照同樣方式補檔。
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
 
-- 2026-11-23 18:00～18:38 S2.1 修正完成：①`_env()` 直接指定 TEMP/TMP/HF_HOME/PIP_CACHE_DIR＋建資料夾（重啟後實讀 PID 42736 三項都是 G:）②圖生圖 adult = 開關 OR 輸入 sidecar，sidecar 加 source_image/source_adult（實測 A adult=true → 關成人 → B adult=true、換臉按鈕隱藏）③closeEvent 確認＋interrupt＋最多等 10 秒（offscreen 實測確認視窗、worker 停止、佇列無殘留、無新圖）④interrupt() 沒有 prompt_id 時記待取消、拿到後刪佇列並以「已取消」結束，_interrupting 會重設（0.2 秒中斷實測有效、按鈕恢復、無出圖）；中斷隔離回歸（另一 client 任務照常出圖）PASS
+- 2026-11-23 18:14～18:36 S4 反推完成：新增 `workflows\tagger_wd14.json`＋map、`core\workflow_runner._build/run_text/_first_text`、`ui\tab_tagger.py`（拖放、模型、門檻、角色門檻、排除標籤、複製、送到文生圖（覆蓋/附加選單）、送到圖生圖）、main_window 接上反推 Signal、圖生圖「反推目前輸入圖」；WD14 模型兩次自動下載 300 秒逾時，用 curl 續傳＋手動放 selected_tags.csv 後成功（模型在 G:\ComfyUI\ComfyUI\custom_nodes\ComfyUI-WD14-Tagger\models，326,197,340 bytes）；驗收腳本 `G:\ComfyUI\_temp\s4_test.py` 10 項全 PASS
+- 2026-11-23 18:00～18:12 S2.1 修正完成：①`_env()` 直接指定 TEMP/TMP/HF_HOME/PIP_CACHE_DIR＋建資料夾（重啟後實讀 PID 42736 三項都是 G:）②圖生圖 adult = 開關 OR 輸入 sidecar，sidecar 加 source_image/source_adult（實測 A adult=true → 關成人 → B adult=true、換臉按鈕隱藏）③closeEvent 確認＋interrupt＋最多等 10 秒（offscreen 實測確認視窗、worker 停止、佇列無殘留、無新圖）④interrupt() 沒有 prompt_id 時記待取消、拿到後刪佇列並以「已取消」結束，_interrupting 會重設（0.2 秒中斷實測有效、按鈕恢復、無出圖）；中斷隔離回歸（另一 client 任務照常出圖）PASS
 - 2026-11-23 15:20 批次執行準備：git pull 取得 docs\批次執行提示詞.md、docs\後續啟動指令.md；建立「批次執行」段落（8 步全 ⬜），排定 18:00（離峰）開工；現在為平日尖峰（14:00～18:00）不開工
 - 2026-11-23 14:00 S2.1：Get-Date 顯示 14:00，已進入平日尖峰時段（14:00～18:00），依共用規則第 1 節未開工；下次離峰（18:00 後）再執行 docs/S2.1_修正提示詞.md
 - 2026-11-23 公司端審查 S2（bc7fab1）：interrupt 隔離、背景執行緒、錯誤訊息、成人模式過濾都正確；發現 4 個問題（TEMP 仍寫 C:、成人圖經圖生圖後標記消失可送換臉、生成中關視窗可能閃退、太早按中斷無效）→ 新增 docs/S2.1_修正提示詞.md

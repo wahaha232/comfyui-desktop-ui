@@ -24,12 +24,44 @@ class WorkflowRunner:
         return graph[node_id][section][field]
 
     def run(self, name, values, adult_mode=False, on_progress=None, on_preview=None):
+        graph = self._build(name, values, adult_mode)
+        prompt_id = self.client.run(graph, on_progress=on_progress, on_preview=on_preview)
+        return self.client.get_outputs(prompt_id)
+
+    def run_text(self, name, values, on_progress=None):
+        graph = self._build(name, values)
+        prompt_id = self.client.run(graph, on_progress=on_progress)
+        entry = self.client._get(f"/history/{prompt_id}").get(prompt_id) or {}
+        outputs = entry.get("outputs") or {}
+        output_node = (self._load(self.workflows_dir / f"{name}.map.json").get("output_node"))
+        if output_node and output_node in outputs:
+            text = self._first_text(outputs[output_node])
+            if text:
+                return text
+        for node_id in sorted(outputs):
+            text = self._first_text(outputs[node_id])
+            if text:
+                return text
+        return ""
+
+    @staticmethod
+    def _first_text(node_output):
+        for value in node_output.values():
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+            if isinstance(value, (list, tuple)):
+                for item in value:
+                    if isinstance(item, str) and item.strip():
+                        return item.strip()
+        return ""
+
+    def _build(self, name, values, adult_mode=False):
         graph = deepcopy(self._load(self.workflows_dir / f"{name}.json"))
         mapping = self._load(self.workflows_dir / f"{name}.map.json")
         fields = mapping.get("fields") or {}
         vals = dict(values or {})
 
-        for key in ("input_image", "source_face", "target_image"):
+        for key in ("input_image", "source_face", "target_image", "image"):
             if vals.get(key):
                 vals[key] = self.client.upload_image(vals[key])
 
@@ -64,5 +96,4 @@ class WorkflowRunner:
             if key in vals and vals[key] is not None:
                 self._assign(graph, dotted, vals[key])
 
-        prompt_id = self.client.run(graph, on_progress=on_progress, on_preview=on_preview)
-        return self.client.get_outputs(prompt_id)
+        return graph

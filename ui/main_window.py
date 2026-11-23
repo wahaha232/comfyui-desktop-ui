@@ -20,6 +20,7 @@ from core.settings import Settings
 from ui.tab_img2img import Img2ImgTab
 from ui.tab_placeholder import PlaceholderTab
 from ui.tab_settings import SettingsTab
+from ui.tab_tagger import TaggerTab
 from ui.tab_txt2img import Txt2ImgTab
 from ui.widgets import ProgressBar
 from ui.workers import FunctionWorker, StatsWorker
@@ -119,7 +120,7 @@ class MainWindow(QMainWindow):
         )
         self.face_image_tab = PlaceholderTab("換臉 - 圖片")
         self.face_video_tab = PlaceholderTab("換臉 - 影片")
-        self.caption_tab = PlaceholderTab("反推提示詞")
+        self.caption_tab = TaggerTab(lambda: self.client, workflows, self.settings)
         self.history_tab = PlaceholderTab("歷史")
         self.settings_tab = SettingsTab(self.settings, self.base_dir)
         self.tabs.addTab(self.txt2img_tab, qta.icon("mdi6.image"), "文生圖")
@@ -138,7 +139,10 @@ class MainWindow(QMainWindow):
         self.img2img_tab.send_to_img2img.connect(self._send_to_img2img)
         for tab in (self.txt2img_tab, self.img2img_tab):
             tab.send_to_face.connect(lambda _path: self._select_tab(self.face_image_tab))
-            tab.send_to_caption.connect(lambda _path: self._select_tab(self.caption_tab))
+            tab.send_to_caption.connect(self._caption_from_result)
+        self.caption_tab.message.connect(self._on_message)
+        self.caption_tab.send_to_txt2img.connect(self._caption_to_txt2img)
+        self.caption_tab.send_to_img2img.connect(self._caption_to_img2img)
         self.settings_tab.theme_changed.connect(self._apply_theme)
         self.settings_tab.comfy_url_changed.connect(self._url_changed)
 
@@ -149,6 +153,32 @@ class MainWindow(QMainWindow):
         self.img2img_tab.set_input_image(path)
         self._select_tab(self.img2img_tab)
         self._on_message("已把圖片送到圖生圖")
+
+    def _caption_from_result(self, path):
+        self._select_tab(self.caption_tab)
+        self.caption_tab.caption_image(path)
+
+    @staticmethod
+    def _join_prompt(base, text):
+        base = (base or "").strip()
+        return f"{base}, {text}" if base else text
+
+    def _caption_to_txt2img(self, text, append):
+        tab = self.txt2img_tab
+        if append:
+            tab.positive.setPlainText(self._join_prompt(tab.positive.toPlainText(), text))
+        else:
+            tab.positive.setPlainText(text)
+        self._select_tab(tab)
+        self._on_message("已把標籤送到文生圖")
+
+    def _caption_to_img2img(self, text, path):
+        tab = self.img2img_tab
+        tab.positive.setPlainText(text)
+        if path:
+            tab.set_input_image(path)
+        self._select_tab(tab)
+        self._on_message("已把標籤送到圖生圖")
 
     def _on_busy(self, busy):
         if busy:
@@ -347,7 +377,7 @@ class MainWindow(QMainWindow):
                     tab.interrupt_and_wait(10000)
                 except Exception:
                     pass
-        for tab in (self.txt2img_tab, self.img2img_tab):
+        for tab in (self.txt2img_tab, self.img2img_tab, self.caption_tab):
             try:
                 tab.save_state()
             except Exception:

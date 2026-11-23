@@ -1,11 +1,13 @@
 import json
 from pathlib import Path
 
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 from PySide6.QtGui import QImage
 
+from core.workflow_runner import WorkflowRunner
 from ui.generate_tab import GenerateTab
 from ui.widgets import ImageDropBox, LabeledSlider
+from ui.workers import FunctionWorker
 
 
 class Img2ImgTab(GenerateTab):
@@ -14,9 +16,50 @@ class Img2ImgTab(GenerateTab):
     default_preset = "沿用原圖"
 
     def _build_extra_top(self):
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
         self.drop_box = ImageDropBox()
         self.drop_box.image_changed.connect(self._input_changed)
-        return self.drop_box
+        self.reverse_button = QPushButton("反推目前輸入圖")
+        self.reverse_button.setToolTip("用 WD14 標籤模型反推這張圖，結果填入正向提示詞")
+        self.reverse_button.clicked.connect(self._reverse_input)
+        layout.addWidget(self.drop_box)
+        layout.addWidget(self.reverse_button)
+        return box
+
+    def _reverse_input(self):
+        path = self.drop_box.path()
+        if not path:
+            self.message.emit("請先選擇輸入圖片")
+            return
+        tagger = self.settings.get_tab("tagger") or {}
+        values = {
+            "image": path,
+            "model": tagger.get("model") or "wd-v1-4-moat-tagger-v2",
+            "threshold": tagger.get("threshold", 0.35),
+            "character_threshold": tagger.get("character_threshold", 0.85),
+            "exclude_tags": tagger.get("exclude_tags") or "",
+        }
+        runner = WorkflowRunner(self.client_getter(), self.workflows_dir)
+
+        def task():
+            return runner.run_text("tagger_wd14", values)
+
+        worker = FunctionWorker(task, self)
+        worker.result.connect(self._reverse_done)
+        worker.error.connect(lambda text: self.message.emit(f"反推失敗：{text}"))
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(lambda: self.reverse_button.setEnabled(True))
+        self.reverse_button.setEnabled(False)
+        worker.start()
+
+    def _reverse_done(self, text):
+        if text:
+            self.positive.setPlainText(text)
+            self.message.emit("已把反推結果填入正向提示詞")
+        else:
+            self.message.emit("沒有得到標籤，請確認圖片或門檻")
 
     def _build_extra_sliders(self):
         self.denoise_slider = LabeledSlider("重繪幅度", 0.05, 1.0, 0.05, 0.55, decimals=2)

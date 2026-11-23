@@ -1,0 +1,10 @@
+{
+  "fields": {
+    "image": "1.inputs.image",
+    "model": "2.inputs.model",
+    "threshold": "2.inputs.threshold",
+    "character_threshold": "2.inputs.character_threshold",
+    "exclude_tags": "2.inputs.exclude_tags"
+  },
+  "output_node": "2"
+}
