@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui.widgets import CollapsibleCard
+
 THEME_LABELS = {
     "dark": "深色",
     "light": "淺色",
@@ -31,19 +33,34 @@ class SettingsTab(QWidget):
         self.settings = settings
         self.base_dir = Path(base_dir)
         layout = QVBoxLayout(self)
-        form = QFormLayout()
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(8)
 
+        connection = CollapsibleCard("連線", expanded=True)
+        connection_form = QFormLayout()
         self.url_edit = QLineEdit(str(settings.get("comfy_url", "")))
-        form.addRow("ComfyUI 網址", self.url_edit)
+        connection_form.addRow("ComfyUI 網址", self.url_edit)
+        connection.content_layout.addLayout(connection_form)
+        layout.addWidget(connection)
 
+        paths = CollapsibleCard("路徑", expanded=True)
         out_row = QHBoxLayout()
         self.output_edit = QLineEdit(str(settings.get("output_dir", "")))
         browse = QPushButton("瀏覽")
         browse.clicked.connect(self._browse_output)
         out_row.addWidget(self.output_edit, 1)
         out_row.addWidget(browse)
-        form.addRow("輸出資料夾", out_row)
+        paths.content_layout.addLayout(out_row)
+        log_row = QHBoxLayout()
+        log_button = QPushButton("開啟 log 資料夾")
+        log_button.clicked.connect(self._open_logs)
+        log_row.addWidget(log_button)
+        log_row.addStretch(1)
+        paths.content_layout.addLayout(log_row)
+        layout.addWidget(paths)
 
+        appearance = CollapsibleCard("外觀", expanded=True)
+        appearance_form = QFormLayout()
         self.theme_combo = QComboBox()
         self._theme_keys = ["dark", "light"]
         for key in self._theme_keys:
@@ -51,28 +68,37 @@ class SettingsTab(QWidget):
         current = str(settings.get("theme", "dark"))
         if current in self._theme_keys:
             self.theme_combo.setCurrentIndex(self._theme_keys.index(current))
-        form.addRow("外觀主題", self.theme_combo)
+        appearance_form.addRow("外觀主題", self.theme_combo)
+        appearance.content_layout.addLayout(appearance_form)
+        layout.addWidget(appearance)
 
+        translate = CollapsibleCard("翻譯", expanded=True)
         self.translate_check = QCheckBox("自動翻譯中文提示詞（需網路）")
         self.translate_check.setChecked(bool(settings.get("auto_translate", False)))
+        translate.content_layout.addWidget(self.translate_check)
         translate_hint = QLabel(
             "開啟後，含中文的提示詞會送到外部翻譯服務（MyMemory / Google）再生成。"
         )
         translate_hint.setWordWrap(True)
-        translate_box = QVBoxLayout()
-        translate_box.addWidget(self.translate_check)
-        translate_box.addWidget(translate_hint)
-        form.addRow("翻譯", translate_box)
+        translate.content_layout.addWidget(translate_hint)
+        layout.addWidget(translate)
 
-        layout.addLayout(form)
+        models = CollapsibleCard("模型清單", expanded=False)
+        adult_patterns = ", ".join(settings.get("adult_models") or []) or "（未設定）"
+        excluded = ", ".join(settings.get("exclude_models") or []) or "（未設定）"
+        models.content_layout.addWidget(QLabel(f"成人模型：{adult_patterns}"))
+        models.content_layout.addWidget(QLabel(f"排除模型：{excluded}"))
+        models_hint = QLabel("要修改清單請編輯 config.json 的 adult_models／exclude_models。")
+        models_hint.setWordWrap(True)
+        models_hint.setStyleSheet("color: gray; font-size: 11px;")
+        models.content_layout.addWidget(models_hint)
+        layout.addWidget(models)
 
         buttons = QHBoxLayout()
         self.save_button = QPushButton("儲存")
+        self.save_button.setProperty("primary", True)
         self.save_button.clicked.connect(self.save)
-        log_button = QPushButton("開啟 log 資料夾")
-        log_button.clicked.connect(self._open_logs)
         buttons.addWidget(self.save_button)
-        buttons.addWidget(log_button)
         buttons.addStretch(1)
         layout.addLayout(buttons)
 

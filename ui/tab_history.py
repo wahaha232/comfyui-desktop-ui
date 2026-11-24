@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QDate, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QIcon, QImageReader, QPixmap, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QComboBox,
     QDateEdit,
     QHBoxLayout,
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ui.widgets import IMAGE_SUFFIXES, ImagePreview
+from ui.widgets import CollapsibleCard, IMAGE_SUFFIXES, ImagePreview
 
 KIND_NAMES = {
     "txt2img": "文生圖",
@@ -220,13 +221,29 @@ class HistoryTab(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         filters = QHBoxLayout()
-        filters.addWidget(QLabel("來源"))
+        filters.setSpacing(6)
+        self.kind_group = QButtonGroup(self)
+        self.kind_group.setExclusive(True)
+        self._kind_buttons = {}
+        for index, (name, _value) in enumerate(KIND_FILTERS):
+            button = QPushButton(name)
+            button.setCheckable(True)
+            button.setProperty("segment", True)
+            button.setMinimumHeight(26)
+            button.clicked.connect(lambda _=False, i=index: self.kind_combo.setCurrentIndex(i))
+            self.kind_group.addButton(button)
+            self._kind_buttons[name] = button
+            filters.addWidget(button)
+        self._kind_buttons["全部"].setChecked(True)
         self.kind_combo = QComboBox()
         for name, _value in KIND_FILTERS:
             self.kind_combo.addItem(name)
         self.kind_combo.currentIndexChanged.connect(self._apply_filters)
+        self.kind_combo.currentIndexChanged.connect(self._sync_kind_buttons)
+        self.kind_combo.setVisible(False)
         filters.addWidget(self.kind_combo)
-        filters.addWidget(QLabel("日期從"))
+        filters.addSpacing(8)
+        filters.addWidget(QLabel("日期"))
         self.from_date = QDateEdit(QDate.currentDate().addMonths(-1))
         self.from_date.setCalendarPopup(True)
         self.from_date.dateChanged.connect(self._apply_filters)
@@ -236,7 +253,7 @@ class HistoryTab(QWidget):
         self.to_date.setCalendarPopup(True)
         self.to_date.dateChanged.connect(self._apply_filters)
         filters.addWidget(self.to_date)
-        filters.addWidget(QLabel("成人標記"))
+        filters.addWidget(QLabel("成人"))
         self.adult_combo = QComboBox()
         for name in ("全部", "只看一般", "只看成人"):
             self.adult_combo.addItem(name)
@@ -257,6 +274,12 @@ class HistoryTab(QWidget):
         self.list_view.setMovement(QListView.Static)
         self.list_view.setUniformItemSizes(True)
         self.list_view.setModel(self.model)
+        self.list_view.setStyleSheet(
+            "QListView { background: transparent; border: none; }"
+            "QListView::item { border-radius: 8px; padding: 4px; }"
+            "QListView::item:selected { border: 2px solid #00bfa5;"
+            " background-color: rgba(0,191,165,0.12); }"
+        )
         self.list_view.selectionModel().currentChanged.connect(self._selected)
         self.list_view.verticalScrollBar().valueChanged.connect(self._maybe_load_more)
         self.list_view.verticalScrollBar().rangeChanged.connect(
@@ -268,13 +291,15 @@ class HistoryTab(QWidget):
 
         right = QWidget()
         right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        detail = CollapsibleCard("詳情", expanded=True)
         self.preview = ImagePreview()
         self.preview.setMinimumHeight(280)
-        right_layout.addWidget(self.preview, 1)
+        detail.content_layout.addWidget(self.preview, 1)
         self.params_view = QPlainTextEdit()
         self.params_view.setReadOnly(True)
         self.params_view.setMinimumHeight(140)
-        right_layout.addWidget(self.params_view)
+        detail.content_layout.addWidget(self.params_view)
         buttons = QHBoxLayout()
         self.restore_button = QPushButton("還原參數")
         self.restore_button.clicked.connect(self._restore)
@@ -298,7 +323,8 @@ class HistoryTab(QWidget):
         ):
             buttons.addWidget(button)
         buttons.addStretch(1)
-        right_layout.addLayout(buttons)
+        detail.content_layout.addLayout(buttons)
+        right_layout.addWidget(detail, 1)
         splitter.addWidget(right)
         splitter.setSizes([720, 480])
         layout.addWidget(splitter, 1)
@@ -325,6 +351,12 @@ class HistoryTab(QWidget):
         self._worker = None
         self._items = items
         self._apply_filters()
+
+    def _sync_kind_buttons(self, index):
+        name = KIND_FILTERS[index][0] if 0 <= index < len(KIND_FILTERS) else "全部"
+        button = self._kind_buttons.get(name)
+        if button is not None:
+            button.setChecked(True)
 
     def _apply_filters(self, *_args):
         kind = KIND_FILTERS[self.kind_combo.currentIndex()][1]

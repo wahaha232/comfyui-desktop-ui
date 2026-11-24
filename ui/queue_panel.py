@@ -1,10 +1,10 @@
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -35,6 +35,7 @@ class QueuePanel(QWidget):
         self.client_getter = client_getter
         self._worker = None
         self._rows = []
+        self.card_buttons = []
         self._build()
         self._timer = QTimer(self)
         self._timer.setInterval(2000)
@@ -43,7 +44,8 @@ class QueuePanel(QWidget):
 
     def _build(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
         header = QHBoxLayout()
         header.addWidget(QLabel("執行中／等待中的任務（本程式送出的才能刪）"))
         header.addStretch(1)
@@ -51,17 +53,49 @@ class QueuePanel(QWidget):
         self.clear_button.clicked.connect(self._clear_ours)
         header.addWidget(self.clear_button)
         layout.addLayout(header)
-        self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["狀態", "提示詞", ""])
-        self.table.horizontalHeader().setStretchLastSection(False)
-        self.table.setColumnWidth(0, 70)
-        self.table.setColumnWidth(1, 320)
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.table.setSelectionMode(QTableWidget.NoSelection)
-        layout.addWidget(self.table, 1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        self.cards_host = QWidget()
+        self.cards_layout = QVBoxLayout(self.cards_host)
+        self.cards_layout.setContentsMargins(0, 0, 0, 0)
+        self.cards_layout.setSpacing(6)
+        self.cards_layout.addStretch(1)
+        scroll.setWidget(self.cards_host)
+        layout.addWidget(scroll, 1)
         self.status = QLabel("")
         layout.addWidget(self.status)
+
+    def _make_card(self, state, item, pending):
+        prompt_id = item[1]
+        prompt = item[2] if len(item) > 2 else {}
+        extra = item[3] if len(item) > 3 else {}
+        is_ours = isinstance(extra, dict) and extra.get("client_id") == self.client_getter().client_id
+        card = QFrame()
+        card.setFrameShape(QFrame.StyledPanel)
+        card.setStyleSheet(
+            "QFrame { background-color: rgba(128,128,128,0.10); border-radius: 8px; }"
+        )
+        row = QHBoxLayout(card)
+        row.setContentsMargins(8, 6, 8, 6)
+        row.setSpacing(8)
+        state_label = QLabel(state)
+        state_label.setMinimumWidth(42)
+        state_label.setStyleSheet("font-weight: bold;")
+        source = QLabel("本程式" if is_ours else "其他")
+        source.setMinimumWidth(44)
+        summary = QLabel(prompt_summary(prompt) or "（無提示詞）")
+        summary.setWordWrap(False)
+        button = QPushButton("刪除")
+        button.setEnabled(bool(is_ours and pending))
+        button.clicked.connect(lambda _checked=False, pid=prompt_id: self._delete_one(pid))
+        row.addWidget(state_label)
+        row.addWidget(source)
+        row.addWidget(summary, 1)
+        row.addWidget(button)
+        self.cards_layout.insertWidget(self.cards_layout.count() - 1, card)
+        self.card_buttons.append(button)
+        return is_ours
 
     def refresh(self):
         if self._worker is not None:
@@ -76,28 +110,23 @@ class QueuePanel(QWidget):
 
     def _loaded(self, payload):
         self._worker = None
-        queue, client_id = payload
+        queue, _client_id = payload
         rows = []
         for item in queue.get("queue_running") or []:
             rows.append(("執行中", item, False))
         for item in queue.get("queue_pending") or []:
             rows.append(("等待", item, True))
         self._rows = rows
+        while self.cards_layout.count() > 1:
+            wrapper = self.cards_layout.takeAt(0)
+            widget = wrapper.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self.card_buttons = []
         ours = 0
-        self.table.setRowCount(len(rows))
-        for index, (state, item, pending) in enumerate(rows):
-            prompt_id = item[1]
-            prompt = item[2] if len(item) > 2 else {}
-            extra = item[3] if len(item) > 3 else {}
-            is_ours = isinstance(extra, dict) and extra.get("client_id") == client_id
-            if is_ours:
+        for state, item, pending in rows:
+            if self._make_card(state, item, pending):
                 ours += 1
-            self.table.setItem(index, 0, QTableWidgetItem(state))
-            self.table.setItem(index, 1, QTableWidgetItem(prompt_summary(prompt)))
-            button = QPushButton("刪除")
-            button.setEnabled(bool(is_ours and pending))
-            button.clicked.connect(lambda _checked=False, pid=prompt_id: self._delete_one(pid))
-            self.table.setCellWidget(index, 2, button)
         self.status.setText(f"共 {len(rows)} 筆，本程式 {ours} 筆")
 
     def _delete_one(self, prompt_id):

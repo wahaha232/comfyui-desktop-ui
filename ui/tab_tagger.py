@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.workflow_runner import WorkflowRunner
-from ui.widgets import ImageDropBox, LabeledSlider
+from ui.widgets import CollapsibleCard, ImageDropBox, LabeledSlider
 from ui.workers import FunctionWorker, friendly_error
 
 WORKFLOW = "tagger_wd14"
@@ -79,51 +79,52 @@ class TaggerTab(QWidget):
 
     def _build(self):
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(10)
 
-        left_scroll = QScrollArea()
-        left_scroll.setWidgetResizable(True)
         left_widget = QWidget()
         left = QVBoxLayout(left_widget)
-        left_scroll.setWidget(left_widget)
-        left_scroll.setMinimumWidth(340)
-
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(8)
         left.addWidget(QLabel("輸入圖片"))
         self.drop_box = ImageDropBox()
         self.drop_box.image_changed.connect(lambda _p: self._save_state())
         left.addWidget(self.drop_box)
 
-        model_box, self.model_combo = self._labeled_combo("模型")
-        left.addWidget(model_box)
-
-        self.threshold_slider = LabeledSlider("門檻", 0.05, 0.95, 0.05, DEFAULTS["threshold"], decimals=2)
+        params = CollapsibleCard("參數", expanded=True)
+        box, self.model_combo = self._labeled_combo("模型")
+        params.content_layout.addWidget(box)
+        self.threshold_slider = LabeledSlider(
+            "門檻", 0.05, 0.95, 0.05, DEFAULTS["threshold"], decimals=2
+        )
         self.character_slider = LabeledSlider(
             "角色門檻", 0.05, 0.95, 0.05, DEFAULTS["character_threshold"], decimals=2
         )
-        left.addWidget(self.threshold_slider)
-        left.addWidget(self.character_slider)
-
-        left.addWidget(QLabel("排除標籤（逗號分隔）"))
+        params.content_layout.addWidget(self.threshold_slider)
+        params.content_layout.addWidget(self.character_slider)
+        params.content_layout.addWidget(QLabel("排除標籤（逗號分隔）"))
         self.exclude_edit = QLineEdit()
         self.exclude_edit.setPlaceholderText("例如：watermark, text")
-        left.addWidget(self.exclude_edit)
+        params.content_layout.addWidget(self.exclude_edit)
+        left.addWidget(params)
         left.addStretch(1)
 
-        buttons = QHBoxLayout()
+        right = QVBoxLayout()
+        actions = QHBoxLayout()
         self.run_button = QPushButton("反推")
         self.run_button.clicked.connect(self.generate)
         self.interrupt_button = QPushButton("中斷")
         self.interrupt_button.setEnabled(False)
         self.interrupt_button.clicked.connect(self.interrupt)
-        buttons.addWidget(self.run_button, 2)
-        buttons.addWidget(self.interrupt_button, 1)
-        left.addLayout(buttons)
+        actions.addWidget(self.run_button)
+        actions.addWidget(self.interrupt_button)
+        actions.addStretch(1)
+        right.addLayout(actions)
 
-        right = QVBoxLayout()
-        right.addWidget(QLabel("標籤結果（可編輯）"))
+        result_card = CollapsibleCard("標籤結果（可編輯）", expanded=True)
         self.result_edit = QPlainTextEdit()
         self.result_edit.setPlaceholderText("反推結果會出現在這裡")
-        right.addWidget(self.result_edit, 1)
+        result_card.content_layout.addWidget(self.result_edit, 1)
         row = QHBoxLayout()
         copy_button = QPushButton("複製")
         copy_button.clicked.connect(self._copy)
@@ -135,10 +136,12 @@ class TaggerTab(QWidget):
         row.addWidget(self.to_txt_button)
         row.addWidget(self.to_img_button)
         row.addStretch(1)
-        right.addLayout(row)
+        result_card.content_layout.addLayout(row)
+        right.addWidget(result_card, 1)
 
-        layout.addWidget(left_scroll, 5)
-        layout.addLayout(right, 7)
+        layout.addWidget(left_widget, 0)
+        layout.addLayout(right, 1)
+        left_widget.setFixedWidth(320)
 
     @staticmethod
     def _labeled_combo(text):
