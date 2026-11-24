@@ -308,6 +308,12 @@ class GenerateTab(QWidget):
     def _after_build(self):
         pass
 
+    def _open_xy(self):
+        from ui.xy_dialog import XYDialog
+
+        dialog = XYDialog(self, self)
+        dialog.exec()
+
     def _setup_shortcuts(self):
         for sequence, delta in (("Ctrl+Up", 0.1), ("Ctrl+Down", -0.1)):
             shortcut = QShortcut(QKeySequence(sequence), self.positive)
@@ -578,6 +584,10 @@ class GenerateTab(QWidget):
             layout.addLayout(auto_row)
 
         layout.addLayout(self._preset_row())
+        if self.tab_key == "txt2img":
+            self.xy_button = QPushButton(qta.icon("mdi6.grid"), "XY 參數比較…")
+            self.xy_button.clicked.connect(self._open_xy)
+            layout.addWidget(self.xy_button)
         self.advanced_card.toggled.connect(self._remember_advanced)
         return self.advanced_card
 
