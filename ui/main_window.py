@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
-    QTabWidget,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -27,6 +27,7 @@ from ui.tab_settings import SettingsTab
 from ui.tab_tagger import TaggerTab
 from ui.tab_txt2img import Txt2ImgTab
 from ui.queue_panel import QueuePanel
+from ui.shell import NavRail, PageContainer
 from ui.widgets import ProgressBar
 from ui.workers import FunctionWorker, StatsWorker
 
@@ -35,7 +36,15 @@ USER_DIR = user_dir()
 
 ERROR_HINTS = ("沒有回應", "錯誤", "失敗", "不存在", "逾時", "不能", "必須", "FaceFusion", "內容檢查", "偵測不到", "節點")
 
-ADULT_STYLE = "QPushButton { background-color: #d97706; color: white; font-weight: bold; }"
+NAV_PAGES = [
+    ("txt2img", "mdi6.image", "文生圖"),
+    ("img2img", "mdi6.image-edit", "圖生圖"),
+    ("tagger", "mdi6.tag-text", "反推"),
+    ("faceswap_image", "mdi6.account-switch", "換臉-圖片"),
+    ("faceswap_video", "mdi6.video", "換臉-影片"),
+    ("history", "mdi6.history", "歷史"),
+]
+NAV_BOTTOM_PAGES = [("settings", "mdi6.cog", "設定")]
 
 
 class MainWindow(QMainWindow):
@@ -60,16 +69,24 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("ComfyUI 桌面版")
         self.setWindowIcon(qta.icon("mdi6.palette"))
         self.resize(1280, 820)
+        self.setMinimumSize(1024, 700)
         self._restore_geometry()
 
         central = QWidget()
         layout = QVBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self._build_top_bar())
+        layout.setSpacing(0)
         self.progress = ProgressBar()
-        self.tabs = QTabWidget()
+        self.nav = NavRail(NAV_PAGES, NAV_BOTTOM_PAGES, self)
+        self.tabs = QStackedWidget()
         self._build_tabs()
-        layout.addWidget(self.tabs, 1)
+        body = QWidget()
+        body_layout = QHBoxLayout(body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(0)
+        body_layout.addWidget(self.nav)
+        body_layout.addWidget(self.tabs, 1)
+        layout.addWidget(body, 1)
         self.setCentralWidget(central)
 
         self.statusBar().addWidget(self.progress, 1)
@@ -83,6 +100,8 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.RightDockWidgetArea, self.queue_dock)
         self.queue_dock.hide()
         self.progress.queue_label.clicked.connect(self._toggle_queue_dock)
+        self.nav.queue_clicked.connect(self._toggle_queue_dock)
+        self.nav.page_selected.connect(self._nav_selected)
 
         self._start_stats()
         self._update_power_button()
@@ -101,30 +120,6 @@ class MainWindow(QMainWindow):
         except ValueError:
             return 8188
 
-    def _build_top_bar(self):
-        bar = QWidget()
-        layout = QHBoxLayout(bar)
-        layout.setContentsMargins(8, 6, 8, 6)
-        self.conn_label = QLabel("未連線")
-        self.url_label = QLabel(str(self.settings.get("comfy_url", "")))
-        self.vram_label = QLabel("VRAM —")
-        self.adult_button = QPushButton(qta.icon("mdi6.power"), "成人模式：關")
-        self.adult_button.setCheckable(True)
-        self.adult_button.setChecked(bool(self.settings.get("adult_mode", False)))
-        self.adult_button.clicked.connect(self._adult_toggled)
-        self._refresh_adult_button()
-        self.power_button = QPushButton("啟動 ComfyUI")
-        self.power_button.clicked.connect(self._toggle_comfy)
-        layout.addWidget(self.conn_label)
-        layout.addWidget(self.url_label)
-        layout.addSpacing(12)
-        layout.addWidget(self.vram_label)
-        layout.addStretch(1)
-        layout.addWidget(self.adult_button)
-        layout.addWidget(self.power_button)
-        self._set_connected(False)
-        return bar
-
     def _workflows_dir(self):
         external = USER_DIR / "workflows"
         if external.exists():
@@ -133,6 +128,9 @@ class MainWindow(QMainWindow):
 
     def _build_tabs(self):
         workflows = self._workflows_dir()
+        self.adult_button = QPushButton(self)
+        self.adult_button.setCheckable(True)
+        self.adult_button.setChecked(bool(self.settings.get("adult_mode", False)))
         adult_getter = lambda: self.adult_button.isChecked()
         self.txt2img_tab = Txt2ImgTab(
             lambda: self.client, workflows, self.settings, adult_getter
@@ -145,13 +143,41 @@ class MainWindow(QMainWindow):
         self.caption_tab = TaggerTab(lambda: self.client, workflows, self.settings)
         self.history_tab = HistoryTab(self.settings)
         self.settings_tab = SettingsTab(self.settings, USER_DIR)
-        self.tabs.addTab(self.txt2img_tab, qta.icon("mdi6.image"), "文生圖")
-        self.tabs.addTab(self.img2img_tab, qta.icon("mdi6.image"), "圖生圖")
-        self.tabs.addTab(self.face_image_tab, "換臉-圖片")
-        self.tabs.addTab(self.face_video_tab, "換臉-影片")
-        self.tabs.addTab(self.caption_tab, "反推提示詞")
-        self.tabs.addTab(self.history_tab, "歷史")
-        self.tabs.addTab(self.settings_tab, qta.icon("mdi6.cog"), "設定")
+
+        self._headers = []
+        self._pages = {}
+        self._containers = {}
+        self._page_keys = {}
+        specs = [
+            ("txt2img", "文生圖", self.txt2img_tab),
+            ("img2img", "圖生圖", self.img2img_tab),
+            ("tagger", "反推提示詞", self.caption_tab),
+            ("faceswap_image", "換臉-圖片", self.face_image_tab),
+            ("faceswap_video", "換臉-影片", self.face_video_tab),
+            ("history", "歷史", self.history_tab),
+            ("settings", "設定", self.settings_tab),
+        ]
+        for key, title, widget in specs:
+            container = PageContainer(title, widget)
+            container.header.adult_clicked.connect(
+                lambda h=container.header: self._adult_toggled(h)
+            )
+            container.header.power_clicked.connect(self._toggle_comfy)
+            self.tabs.addWidget(container)
+            self._headers.append(container.header)
+            self._pages[key] = widget
+            self._containers[key] = container
+            self._page_keys[widget] = key
+            self._page_keys[container] = key
+
+        first = self._headers[0]
+        self.conn_label = first.conn_label
+        self.vram_label = first.vram_label
+        self.adult_button = first.adult_button
+        self.power_button = first.power_button
+        self.adult_button.setChecked(bool(self.settings.get("adult_mode", False)))
+        self._refresh_adult_button()
+        self.nav.set_current("txt2img")
 
         for tab in (self.txt2img_tab, self.img2img_tab):
             tab.busy_changed.connect(self._on_busy)
@@ -176,8 +202,17 @@ class MainWindow(QMainWindow):
         self.settings_tab.theme_changed.connect(self._apply_theme)
         self.settings_tab.comfy_url_changed.connect(self._url_changed)
 
+    def _nav_selected(self, key):
+        container = self._containers.get(key)
+        if container is not None:
+            self.tabs.setCurrentWidget(container)
+
     def _select_tab(self, widget):
-        self.tabs.setCurrentWidget(widget)
+        key = self._page_keys.get(widget)
+        container = self._containers.get(key)
+        if container is not None:
+            self.tabs.setCurrentWidget(container)
+            self.nav.set_current(key)
 
     def _send_to_img2img(self, path):
         self.img2img_tab.set_input_image(path)
@@ -237,13 +272,14 @@ class MainWindow(QMainWindow):
         if any(hint in str(text) for hint in ERROR_HINTS):
             QMessageBox.warning(self, "提示", str(text))
 
-    def _adult_toggled(self):
-        enabled = self.adult_button.isChecked()
+    def _adult_toggled(self, header=None):
+        enabled = header.adult_button.isChecked() if header is not None else self.adult_button.isChecked()
         self.settings.set("adult_mode", enabled)
         try:
             self.settings.save()
         except OSError as exc:
             self._on_message(f"無法儲存設定：{exc}")
+        self.adult_button.setChecked(enabled)
         self._refresh_adult_button()
         self.txt2img_tab.reload_models()
         self.img2img_tab.reload_models()
@@ -251,8 +287,8 @@ class MainWindow(QMainWindow):
 
     def _refresh_adult_button(self):
         enabled = self.adult_button.isChecked()
-        self.adult_button.setText("成人模式：開" if enabled else "成人模式：關")
-        self.adult_button.setStyleSheet(ADULT_STYLE if enabled else "")
+        for header in getattr(self, "_headers", []):
+            header.set_adult(enabled)
 
     def _toggle_comfy(self):
         if self.connected:
@@ -328,7 +364,7 @@ class MainWindow(QMainWindow):
             return
         worker = StatsWorker(self.client.url)
         worker.stats.connect(self._on_stats)
-        worker.queue_count.connect(self.progress.set_queue)
+        worker.queue_count.connect(self._on_queue_count)
         self.stats_worker = worker
         worker.start()
 
@@ -351,25 +387,27 @@ class MainWindow(QMainWindow):
             try:
                 total = float(device.get("vram_total") or 0) / 1024**3
                 free = float(device.get("vram_free") or 0) / 1024**3
-                self.vram_label.setText(f"VRAM {total - free:.1f} / {total:.0f} GB")
+                text = f"VRAM {total - free:.1f} / {total:.0f} GB"
             except (TypeError, ValueError):
-                self.vram_label.setText("VRAM —")
+                text = "VRAM —"
         else:
-            self.vram_label.setText("VRAM —")
+            text = "VRAM —"
+        for header in self._headers:
+            header.set_vram(text)
         self._update_power_button()
 
     def _set_connected(self, connected):
         self.connected = connected
-        if connected:
-            self.conn_label.setText("已連線")
-            self.conn_label.setStyleSheet("color: #16a34a; font-weight: bold;")
-        else:
-            self.conn_label.setText("未連線")
-            self.conn_label.setStyleSheet("color: #dc2626; font-weight: bold;")
-        self.url_label.setText(str(self.settings.get("comfy_url", "")))
+        for header in getattr(self, "_headers", []):
+            header.set_connected(connected)
 
     def _update_power_button(self):
-        self.power_button.setText("關閉 ComfyUI" if self.connected else "啟動 ComfyUI")
+        for header in getattr(self, "_headers", []):
+            header.set_connected(self.connected)
+
+    def _on_queue_count(self, count):
+        self.progress.set_queue(count)
+        self.nav.set_queue_count(count)
 
     def _refresh_queue(self):
         pass

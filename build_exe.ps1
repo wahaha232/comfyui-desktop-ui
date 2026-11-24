@@ -1,4 +1,4 @@
-# 打包 ComfyUI 桌面版（PyInstaller onedir，資料夾版）
+﻿# 打包 ComfyUI 桌面版（PyInstaller onedir，資料夾版）
 # 執行：powershell -ExecutionPolicy Bypass -File G:\ComfyUI\desktop_ui\build_exe.ps1
 # 產出：G:\ComfyUI\desktop_ui\dist\ComfyUI_DesktopUI\ComfyUI_DesktopUI.exe
 # 所有暫存與快取都指到 G:\ComfyUI，不會解壓到 C:\Users\...\AppData\Local\Temp。
