@@ -220,6 +220,8 @@ class MainWindow(QMainWindow):
         self.caption_tab.send_to_img2img.connect(self._caption_to_img2img)
         self.settings_tab.theme_changed.connect(self._apply_theme)
         self.settings_tab.comfy_url_changed.connect(self._url_changed)
+        self.settings_tab.favorite_tags_changed.connect(self.txt2img_tab._refresh_tags)
+        self.settings_tab.favorite_tags_changed.connect(self.img2img_tab._refresh_tags)
 
     def _nav_selected(self, key):
         container = self._containers.get(key)
@@ -346,6 +348,8 @@ class MainWindow(QMainWindow):
         self._refresh_adult_button()
         self.txt2img_tab.reload_models()
         self.img2img_tab.reload_models()
+        self.txt2img_tab._refresh_tags()
+        self.img2img_tab._refresh_tags()
         self._on_message("已開啟成人模式" if enabled else "已關閉成人模式")
 
     def _refresh_adult_button(self):
