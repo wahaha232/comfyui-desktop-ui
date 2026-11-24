@@ -6,9 +6,9 @@
 
 ## 目前狀態
 
-- 目前階段：S7-1 完成；S7-2、S7-3 未開始（08:50 尖峰前停止，工作區乾淨）
-- 最後更新：2026-11-24 08:50
-- 最後一次 commit：S7-1 驗收報告與回歸結果（見 git log）
+- 目前階段：S7-1 完成（含公司端 6 項補充）；S7-2 進行中
+- 最後更新：2026-11-24 12:05
+- 最後一次 commit：S7-1 補充（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
@@ -20,7 +20,7 @@
 
 | 子步驟 | 狀態 |
 |---|---|
-| S7-1 外框與導覽 | ✅ 2026-11-24 08:45 |
+| S7-1 外框與導覽 | ✅ 2026-11-24 08:45（＋12:05 補充 6 項） |
 | S7-2 文生圖／圖生圖重新排版 | ⬜ 未開始 |
 | S7-3 其他頁面套新風格 | ⬜ 未開始 |
 
@@ -31,6 +31,8 @@
 - 截圖：`docs\screenshots\S7\`（文生圖、圖生圖、反推、換臉-圖片、換臉-影片、歷史、設定）；截圖用 `WA_DontShowOnScreen`（offscreen 平台中文會變方塊）。
 - 順手修正：`build_exe.ps1` 已存成 UTF-8 with BOM（內容不變）。
 - 停止點（2026-11-24 08:50，尖峰前）：S7-1 已 commit／push（914b454）；S7-2 尚未開始，工作區乾淨、無半改檔案；`.batch.lock` 已刪除。下個離峰時段觸發同一句即可從 S7-2 第 1 項接續。
+- S7-1 補充（公司端截圖審查 6 項，2026-11-24 12:05）：①`tabs.currentChanged` → `nav.set_current`（`_page_changed` 反查 `_page_keys`），移除手動呼叫；②NavRail 移除頂端留白、加 mdi6.palette logo、頁面按鈕貼齊頂端；③qt-material 的 `text-transform: uppercase` 以附加 QSS 覆寫成 none（QPushButton/QToolButton/QCheckBox/QLabel）；④`ui\theme.py` 統一字型 Microsoft JhengHei UI（找不到退回 JhengHei）＋`*` 覆寫 font-family；⑤按鈕扁平化（無外框、hover 淡底），主按鈕以 `primary=true` 實心強調色（產生／反推／開始換臉／開始），頁首成人模式與啟動按鈕高 28px 扁平、成人模式開啟才橘色；⑥全域進度列待機時隱藏軌道（`ProgressBar.reset`／初始隱藏，`start`／`update_progress` 顯示）。
+- 補充驗收：導覽 7 頁由 nav 點擊切換且亮點正確、字型一致（無襯線）、按鈕大小寫照原文、待機無灰色長條；s2_main PASS、s2_theme PASS；截圖已用 nav 點擊重拍。
 
 
 ## 2026-11-24 08:25 S6 審查修正（第 2～6 項）
@@ -186,6 +188,8 @@
 - [S6 已注意] `config.local.json` 若存成「UTF-8 with BOM」，`core\settings._read_json` 的 `json.loads` 會失敗並靜默忽略（本次驗證時發現）；程式自己寫檔不含 BOM，未修改讀取邏輯。
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
+
+- 2026-11-24 12:05 S7-1 補充 6 項：導覽 currentChanged 同步、NavRail 貼頂＋logo、qt-material 全大寫覆寫、統一字型 JhengHei、按鈕扁平＋主按鈕強調、待機進度列隱藏；s2_main/s2_theme PASS，截圖重拍
 
 - 2026-11-24 08:45 S7-1 完成：新增 `ui\shell.py`（56px NavRail＋每頁 HeaderBar＋PageContainer），main_window 改左側導覽＋QStackedWidget、佇列徽章、保留舊別名與 Signal；Fluent 1.11.3 實測深色主題下既有頁面破版，已卸載改備案；截圖 7 張；s2_main/s2_theme/s5_2/s5_3/s2_e2e/s4/s5_1/s5_4/s5_5 全 PASS；build_exe.ps1 改 UTF-8 BOM
 

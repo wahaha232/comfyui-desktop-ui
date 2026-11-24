@@ -44,11 +44,14 @@ class NavRail(QWidget):
         self._buttons = {}
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
-        layout.addStretch(1)
+        logo = self._make_button("mdi6.palette", "ComfyUI 桌面版")
+        logo.setCheckable(False)
+        logo.setCursor(Qt.ArrowCursor)
+        layout.addWidget(logo, 0)
 
         for key, icon, text in pages:
             self._add_button(layout, key, icon, text)
-        layout.addStretch(2)
+        layout.addStretch(1)
 
         self.queue_button = self._make_button("mdi6.tray-full", "佇列")
         self.queue_button.clicked.connect(self.queue_clicked)
@@ -120,8 +123,10 @@ class HeaderBar(QWidget):
         self.adult_button = QPushButton("成人模式：關")
         self.adult_button.setCheckable(True)
         self.adult_button.setCursor(Qt.PointingHandCursor)
+        self.adult_button.setFixedHeight(28)
         self.power_button = QPushButton("啟動 ComfyUI")
         self.power_button.setCursor(Qt.PointingHandCursor)
+        self.power_button.setFixedHeight(28)
         for widget in (
             self.dot,
             self.conn_label,

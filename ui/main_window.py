@@ -177,7 +177,17 @@ class MainWindow(QMainWindow):
         self.power_button = first.power_button
         self.adult_button.setChecked(bool(self.settings.get("adult_mode", False)))
         self._refresh_adult_button()
-        self.nav.set_current("txt2img")
+        self.tabs.currentChanged.connect(self._page_changed)
+        self._page_changed(self.tabs.currentIndex())
+
+        for button in (
+            getattr(self.txt2img_tab, "generate_button", None),
+            getattr(self.img2img_tab, "generate_button", None),
+            getattr(self.caption_tab, "run_button", None),
+            getattr(self.face_image_tab, "start_button", None),
+            getattr(self.face_video_tab, "start_button", None),
+        ):
+            self._mark_primary(button)
 
         for tab in (self.txt2img_tab, self.img2img_tab):
             tab.busy_changed.connect(self._on_busy)
@@ -207,12 +217,24 @@ class MainWindow(QMainWindow):
         if container is not None:
             self.tabs.setCurrentWidget(container)
 
+    def _page_changed(self, index):
+        key = self._page_keys.get(self.tabs.widget(index))
+        if key:
+            self.nav.set_current(key)
+
+    @staticmethod
+    def _mark_primary(button):
+        if button is None:
+            return
+        button.setProperty("primary", True)
+        button.style().unpolish(button)
+        button.style().polish(button)
+
     def _select_tab(self, widget):
         key = self._page_keys.get(widget)
         container = self._containers.get(key)
         if container is not None:
             self.tabs.setCurrentWidget(container)
-            self.nav.set_current(key)
 
     def _send_to_img2img(self, path):
         self.img2img_tab.set_input_image(path)

@@ -605,6 +605,7 @@ class ProgressBar(QWidget):
         self.bar.setRange(0, 100)
         self.bar.setValue(0)
         self.bar.setTextVisible(False)
+        self.bar.setVisible(False)
         self.eta_label = QLabel("")
         self.eta_label.setMinimumWidth(90)
         self.queue_label = ClickableLabel("佇列 0")
@@ -625,6 +626,7 @@ class ProgressBar(QWidget):
         self._maximum = 0
         self._node = ""
         self.node_label.setText("準備中")
+        self.bar.setVisible(True)
         self.bar.setRange(0, 0)
         self.eta_label.setText("")
         self._refresh_eta()
@@ -632,6 +634,7 @@ class ProgressBar(QWidget):
     def update_progress(self, value, maximum, node=None):
         self._value = int(value or 0)
         self._maximum = int(maximum or 0)
+        self.bar.setVisible(True)
         if node:
             self._node = str(node)
             self.node_label.setText(self._node)
@@ -646,6 +649,7 @@ class ProgressBar(QWidget):
         self.queue_label.setText(f"佇列 {int(count)}")
 
     def retry_unknown(self):
+        self.bar.setVisible(True)
         self.bar.setRange(0, 0)
 
     def finish(self, text="完成"):
@@ -660,6 +664,7 @@ class ProgressBar(QWidget):
         self._started = None
         self._node = ""
         self.node_label.setText("待機")
+        self.bar.setVisible(False)
         self.bar.setRange(0, 1)
         self.bar.setValue(0)
         self.eta_label.setText("")
