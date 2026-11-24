@@ -1,12 +1,14 @@
 import fnmatch
 import json
 import random
+import re
 from pathlib import Path
 
 import qtawesome as qta
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QCursor, QDesktopServices, QIntValidator, QPixmap
+from PySide6.QtGui import QCursor, QDesktopServices, QIntValidator, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -17,6 +19,8 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMenu,
     QMessageBox,
     QPlainTextEdit,
@@ -46,6 +50,47 @@ from ui.workers import FunctionWorker, GenerateWorker
 
 QUALITY_PRESETS = {"快速": (15, 6), "標準": (25, 7), "精細": (40, 7)}
 DEFAULT_SDXL_MODELS = ["ponyDiffusion*", "bigASP*"]
+DEFAULT_FAVORITE_TAGS = {
+    "畫質": ["best quality", "masterpiece", "highres"],
+    "光線": ["soft lighting", "cinematic lighting"],
+    "構圖": ["close-up", "full body", "from above"],
+}
+ADULT_TAG_WORDS = ("nsfw", "nude", "naked", "explicit", "hentai", "sex", "erotic")
+
+
+class PromptHistoryDialog(QDialog):
+    picked = Signal(str, bool)
+
+    def __init__(self, items, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("提示詞歷史")
+        self.resize(560, 420)
+        layout = QVBoxLayout(self)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("搜尋提示詞…")
+        layout.addWidget(self.search)
+        self.list = QListWidget()
+        for text in items:
+            item = QListWidgetItem(str(text))
+            item.setData(Qt.UserRole, str(text))
+            self.list.addItem(item)
+        layout.addWidget(self.list, 1)
+        hint = QLabel("點選填入；Shift＋點選附加。")
+        hint.setStyleSheet("color: gray; font-size: 11px;")
+        layout.addWidget(hint)
+        self.search.textChanged.connect(self._filter)
+        self.list.itemClicked.connect(self._pick)
+
+    def _filter(self, text):
+        text = text.strip().lower()
+        for row in range(self.list.count()):
+            item = self.list.item(row)
+            item.setHidden(bool(text) and text not in item.text().lower())
+
+    def _pick(self, item):
+        append = bool(QApplication.keyboardModifiers() & Qt.ShiftModifier)
+        self.picked.emit(item.data(Qt.UserRole), append)
+        self.accept()
 
 FALLBACK_OBJECT_INFO = {
     "sampler_name": ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "ddim"],
@@ -119,6 +164,18 @@ class GenerateTab(QWidget):
         self.positive = QPlainTextEdit()
         self.positive.setPlaceholderText("描述想要生成的內容")
         self.positive.setMinimumHeight(64)
+        positive_row = QHBoxLayout()
+        positive_row.setSpacing(4)
+        positive_row.addWidget(self.positive, 1)
+        side = QVBoxLayout()
+        side.setSpacing(4)
+        self.history_button = QPushButton(qta.icon("mdi6.history"), "")
+        self.history_button.setToolTip("提示詞歷史")
+        self.history_button.setFixedSize(30, 30)
+        self.history_button.clicked.connect(self._show_prompt_history)
+        side.addWidget(self.history_button)
+        side.addStretch(1)
+        positive_row.addLayout(side)
         self.negative = QPlainTextEdit()
         self.negative.setPlaceholderText("不想出現的內容")
         self.negative.setFixedHeight(54)
@@ -136,8 +193,36 @@ class GenerateTab(QWidget):
         negative_row.addWidget(self.negative_toggle)
         negative_row.addWidget(self.negative_clear)
         negative_row.addStretch(1)
+        prompt_col.addLayout(positive_row)
         prompt_col.addLayout(negative_row)
         prompt_col.addWidget(self.negative)
+
+        self.tags_toggle = QPushButton("常用標籤 ▼")
+        self.tags_toggle.setCheckable(True)
+        self.tags_toggle.setChecked(True)
+        self.tags_toggle.setStyleSheet(
+            "QPushButton:checked { background-color: rgba(128,128,128,0.18);"
+            " font-weight: normal; }"
+        )
+        self.tags_toggle.clicked.connect(self._toggle_tags)
+        tags_header = QHBoxLayout()
+        tags_header.addWidget(self.tags_toggle)
+        tags_header.addStretch(1)
+        self.tags_manage = QPushButton("管理")
+        self.tags_manage.setFixedHeight(24)
+        self.tags_manage.clicked.connect(self._manage_tags)
+        tags_header.addWidget(self.tags_manage)
+        prompt_col.addLayout(tags_header)
+        self.tags_scroll = QScrollArea()
+        self.tags_scroll.setWidgetResizable(True)
+        self.tags_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.tags_scroll.setFixedHeight(38)
+        self.tags_host = QWidget()
+        self.tags_layout = QHBoxLayout(self.tags_host)
+        self.tags_layout.setContentsMargins(0, 0, 0, 0)
+        self.tags_layout.setSpacing(4)
+        self.tags_scroll.setWidget(self.tags_host)
+        prompt_col.addWidget(self.tags_scroll)
         prompt_row.addLayout(prompt_col, 1)
 
         action_col = QVBoxLayout()
@@ -216,9 +301,218 @@ class GenerateTab(QWidget):
         self.negative.textChanged.connect(self._update_negative_label)
         self._sync_quality()
         self._after_build()
+        self._setup_shortcuts()
+        self._ensure_favorite_tags()
+        self._refresh_tags()
 
     def _after_build(self):
         pass
+
+    def _setup_shortcuts(self):
+        for sequence, delta in (("Ctrl+Up", 0.1), ("Ctrl+Down", -0.1)):
+            shortcut = QShortcut(QKeySequence(sequence), self.positive)
+            shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+            shortcut.activated.connect(lambda d=delta: self._adjust_weight(d))
+
+    def _adjust_weight(self, delta):
+        cursor = self.positive.textCursor()
+        text = cursor.selectedText().replace("\u2029", " ").strip()
+        if not text:
+            return
+        match = re.fullmatch(r"\((.*):([0-9]*\.?[0-9]+)\)", text)
+        if match:
+            base = match.group(1)
+            weight = float(match.group(2))
+        else:
+            base = text
+            weight = 1.0
+        weight = max(0.1, min(2.0, round(weight + delta, 1)))
+        cursor.insertText(f"({base}:{weight:g})")
+        self.positive.setTextCursor(cursor)
+
+    def _show_prompt_history(self):
+        items = [str(item) for item in (self.settings.get("prompt_history") or [])]
+        if not items:
+            self.message.emit("尚無提示詞歷史")
+            return
+        dialog = PromptHistoryDialog(items, self)
+        dialog.picked.connect(self._apply_history_prompt)
+        dialog.exec()
+
+    def _apply_history_prompt(self, text, append):
+        current = self.positive.toPlainText().strip()
+        if append and current:
+            self.positive.setPlainText(current.rstrip() + ", " + text)
+        else:
+            self.positive.setPlainText(text)
+
+    def _remember_prompt(self, text):
+        text = str(text or "").strip()
+        if not text:
+            return
+        history = [str(item) for item in (self.settings.get("prompt_history") or [])]
+        history = [item for item in history if item != text]
+        history.insert(0, text)
+        self.settings.set("prompt_history", history[:200])
+        try:
+            self.settings.save()
+        except OSError:
+            pass
+
+    def _ensure_favorite_tags(self):
+        tags = self.settings.get("favorite_tags")
+        if not isinstance(tags, dict) or not tags:
+            self.settings.set(
+                "favorite_tags",
+                {group: list(values) for group, values in DEFAULT_FAVORITE_TAGS.items()},
+            )
+            try:
+                self.settings.save()
+            except OSError:
+                pass
+
+    def _tag_allowed(self, tag):
+        if bool(self.adult_getter()):
+            return True
+        lowered = str(tag).lower()
+        return not any(word in lowered for word in ADULT_TAG_WORDS)
+
+    def _refresh_tags(self):
+        while self.tags_layout.count():
+            item = self.tags_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        tags = self.settings.get("favorite_tags")
+        if not isinstance(tags, dict):
+            tags = {}
+        for group, values in tags.items():
+            if not isinstance(values, list):
+                continue
+            for tag in values:
+                tag = str(tag).strip()
+                if not tag or not self._tag_allowed(tag):
+                    continue
+                button = QPushButton(tag)
+                button.setProperty("segment", True)
+                button.setFixedHeight(26)
+                button.setToolTip(f"{group}｜點擊附加，右鍵移除")
+                button.clicked.connect(lambda _=False, t=tag: self._append_tag(t))
+                button.setContextMenuPolicy(Qt.CustomContextMenu)
+                button.customContextMenuRequested.connect(
+                    lambda pos, b=button, t=tag, g=group: self._remove_tag_menu(b, pos, t, g)
+                )
+                self.tags_layout.addWidget(button)
+        self.tags_layout.addStretch(1)
+
+    def _toggle_tags(self, checked):
+        self.tags_scroll.setVisible(bool(checked))
+        self.tags_toggle.setText("常用標籤 ▲" if checked else "常用標籤 ▼")
+
+    def _append_tag(self, tag):
+        current = self.positive.toPlainText().strip()
+        existing = [part.strip().lower() for part in current.split(",")] if current else []
+        if tag.lower() in existing:
+            return
+        self.positive.setPlainText((current.rstrip() + ", " if current else "") + tag)
+
+    def _remove_tag_menu(self, button, pos, tag, group):
+        menu = QMenu(self)
+        action = menu.addAction(f"從「{group}」移除 {tag}")
+        if menu.exec(button.mapToGlobal(pos)) is action:
+            tags = self.settings.get("favorite_tags")
+            if isinstance(tags, dict) and isinstance(tags.get(group), list):
+                tags[group] = [item for item in tags[group] if str(item) != tag]
+                self.settings.set("favorite_tags", tags)
+                try:
+                    self.settings.save()
+                except OSError:
+                    pass
+                self._refresh_tags()
+
+    def _save_favorite_tags(self, tags):
+        self.settings.set("favorite_tags", tags)
+        try:
+            self.settings.save()
+        except OSError:
+            pass
+        self._refresh_tags()
+
+    def _manage_tags(self):
+        tags = self.settings.get("favorite_tags")
+        tags = dict(tags) if isinstance(tags, dict) else {}
+        if not tags:
+            tags = {group: list(values) for group, values in DEFAULT_FAVORITE_TAGS.items()}
+        dialog = QDialog(self)
+        dialog.setWindowTitle("管理常用標籤")
+        dialog.resize(440, 380)
+        layout = QVBoxLayout(dialog)
+        group_combo = QComboBox()
+        group_combo.addItems(list(tags.keys()))
+        layout.addWidget(group_combo)
+        tag_list = QListWidget()
+        layout.addWidget(tag_list, 1)
+
+        def load_group():
+            tag_list.clear()
+            for tag in tags.get(group_combo.currentText()) or []:
+                tag_list.addItem(str(tag))
+
+        load_group()
+        group_combo.currentTextChanged.connect(lambda _text: load_group())
+        add_row = QHBoxLayout()
+        tag_edit = QLineEdit()
+        tag_edit.setPlaceholderText("新增標籤（例如 best quality）")
+        add_tag = QPushButton("新增標籤")
+        add_row.addWidget(tag_edit, 1)
+        add_row.addWidget(add_tag)
+        layout.addLayout(add_row)
+        buttons = QHBoxLayout()
+        add_group = QPushButton("新增分組")
+        remove_tag = QPushButton("刪除選取")
+        close_button = QPushButton("關閉")
+        buttons.addWidget(add_group)
+        buttons.addWidget(remove_tag)
+        buttons.addStretch(1)
+        buttons.addWidget(close_button)
+        layout.addLayout(buttons)
+
+        def do_add_tag():
+            group = group_combo.currentText()
+            text = tag_edit.text().strip()
+            if not group or not text:
+                return
+            values = tags.setdefault(group, [])
+            if text not in values:
+                values.append(text)
+            tag_edit.clear()
+            self._save_favorite_tags(tags)
+            load_group()
+
+        def do_remove_tag():
+            group = group_combo.currentText()
+            item = tag_list.currentItem()
+            if item is None:
+                return
+            tags[group] = [tag for tag in (tags.get(group) or []) if str(tag) != item.text()]
+            self._save_favorite_tags(tags)
+            load_group()
+
+        def do_add_group():
+            name, ok = QInputDialog.getText(dialog, "新增分組", "分組名稱：")
+            name = name.strip()
+            if ok and name and name not in tags:
+                tags[name] = []
+                group_combo.addItem(name)
+                group_combo.setCurrentText(name)
+                self._save_favorite_tags(tags)
+
+        add_tag.clicked.connect(do_add_tag)
+        tag_edit.returnPressed.connect(do_add_tag)
+        remove_tag.clicked.connect(do_remove_tag)
+        add_group.clicked.connect(do_add_group)
+        close_button.clicked.connect(dialog.accept)
+        dialog.exec()
 
     def _build_basic_card(self):
         self.basic_card = CollapsibleCard("基本", expanded=True)
@@ -1057,7 +1351,7 @@ class GenerateTab(QWidget):
         if not self.supports_styles:
             return
         if self._worker is not None:
-            self.message.emit("正在產生中，請先等待或中止")
+            self.message.emit("正在生成中，請先等待或中斷")
             return
         base = self._values()
         if base["width"] % 8 or base["height"] % 8:
@@ -1100,11 +1394,12 @@ class GenerateTab(QWidget):
 
     def generate(self):
         if self._worker is not None:
-            self.message.emit("正在產生中，請先等待或中止")
+            self.message.emit("正在生成中，請先等待或中斷")
             return
         self._style_queue = []
         self._style_active = False
         values = self._values()
+        self._prompt_sent = self.positive.toPlainText().strip()
         if values["width"] % 8 or values["height"] % 8:
             self.message.emit("寬、高必須是 8 的倍數")
             return
@@ -1176,6 +1471,7 @@ class GenerateTab(QWidget):
     def _run_ok(self, paths):
         self._last_seed = self._worker.current_seed() if self._worker else None
         if paths:
+            self._remember_prompt(getattr(self, "_prompt_sent", ""))
             self.thumbs.setVisible(True)
             self.actions_widget.setVisible(True)
         for path in paths:
