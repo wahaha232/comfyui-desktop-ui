@@ -55,6 +55,7 @@ git clone https://github.com/wahaha232/comfyui-desktop-ui G:\ComfyUI\desktop_ui
 | `docs/S3_提示詞.md` | S3：換臉（FaceFusion，圖片和影片） |
 | `docs/S4_提示詞.md` | S4：反推提示詞（WD14） |
 | `docs/S5_提示詞.md` | S5：歷史、佇列、Preset、LoRA、局部重繪、放大（5 個子任務） |
+| `docs/S7_UI重新設計提示詞.md` | S7：UI 重新設計（左側導覽＋深色現代風＋參數精簡＋大預覽） |
 | `docs/共用規則.md` | 時段、安裝位置、程式慣例（每階段都適用） |
 | `docs/WD14_手動下載.md` | WD14 標籤模型手動下載與續傳（節點自動下載逾時時使用） |
 | `docs/功能需求.md` | 完整功能清單與優先度 |
