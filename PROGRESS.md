@@ -37,7 +37,7 @@
 
 - 套件決定：PySide6-Fluent-Widgets 1.11.3 dry-run 不會改 PySide6 6.12.0，實際安裝後以 offscreen 實測，既有 plain QWidget 頁面（含不可修改的換臉頁）在 Fluent 深色主題下仍是淺色、元件破版；依提示詞改用備案：56px QToolButton 導覽＋QStackedWidget＋qt-material dark＋QtAwesome。Fluent 與其依賴（PySideSix-Frameless-Window 0.8.2、darkdetect、pywin32）已卸載，未留在 .venv。
 - S7.1 外觀微調（2026-11-24 13:35）：卡片標題改透明底＋粗體＋左箭頭（移除灰底與右側綠條，設定頁 5 組同步）；主按鈕「生成」、停止「中斷」，空狀態「輸入提示詞後按生成」；模型下拉用 `ElidedComboBox` 顯示去副檔名（送出仍用完整檔名）並以 Qt.ElideMiddle 省略、tooltip 完整名稱，參數欄上限 260px；預覽下方動作列無結果時隱藏、有結果才顯示（送到換臉規則不變）；歷史詳情改欄位列表（提示詞/反向/模型/尺寸/步數/CFG/種子/重繪幅度/LoRA/來源圖/建立時間/工作流程/成人），加「顯示原始資料」切換 JSON；圖生圖拖放框改 compact（未選圖 110px、最高 170px，已含尺寸文字）。
-- S7.1 驗收：`G:\ComfyUI\_temp\s7_1_test.py` 15/15 PASS；s7_2 23/23、s2_main/theme/state/e2e、s4 10/10、s5_1 16/16、s5_2 11/11、s5_3 14/14、s5_4 14/14、s5_5 12/12、s21 23/23 全 PASS（s5_1 只在讀 JSON 前按「顯示原始資料」，查找方式調整）。截圖 8 張已重拍。
+- S7.1 驗收：`G:\ComfyUI\_temp\s7_1_test.py` 15/15 PASS；s7_2 23/23、s2_main/theme/state/e2e、s4 10/10、s5_1 16/16、s5_2 11/11、s5_3 14/14、s5_4 14/14、s5_5 12/12、s21 23/23 全 PASS（s5_1 只在讀 JSON 前按「顯示原始資料」，查找方式調整）。截圖 8 張已重拍。重建 `build_exe.ps1` 成功，EXE offscreen 啟動正常、`_MEI*` 維持 16。
 - S7-1：新增 `ui\shell.py`（NavRail 56px、HeaderBar、PageContainer）；`ui\main_window.py` 改為左側導覽＋分頁頁首（連線狀態／VRAM／成人模式／啟動按鈕）、佇列徽章、最小視窗 1024×700；保留 `win.tabs`（QStackedWidget）與 `conn_label`、`vram_label`、`adult_button`、`power_button` 別名，既有 Signal 行為不變。
 - S7-1 驗收：7 頁導覽切換正常、佇列徽章 5/0 正確、成人模式同步 7 個頁首且橘色樣式、深/淺色切換正常（30728/30716 字元）。
 - 回歸：s2_main PASS（測試預期字串改「ComfyUI 已連線」）、s2_theme PASS、s5_2 11/11、s5_3 14/14、s2_e2e PASS、s4 10/10、s5_1 16/16、s5_4 14/14、s5_5 12/12 PASS；s2_e2e/s4/s5_1 的 `tabs` 查找已改成 `win._containers[...]`／`win._select_tab()`。s21 尚未重跑。
