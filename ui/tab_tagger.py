@@ -1,14 +1,19 @@
+import time
 from pathlib import Path
 
-from PySide6.QtCore import Signal, QThread
+from PySide6.QtCore import Signal, QThread, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QDialog,
+    QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMenu,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -58,6 +63,219 @@ class TaggerWorker(QThread):
             self.failed.emit(friendly_error(exc))
             return
         self.ok.emit(text)
+
+
+class BatchTaggerWorker(QThread):
+    progress = Signal(int, int, str)
+    failed = Signal(str, str)
+    done = Signal(int, int, int)
+
+    def __init__(self, runner, files, values, prefix, policy, parent=None):
+        super().__init__(parent)
+        self.runner = runner
+        self.files = [Path(path) for path in files]
+        self.values = dict(values)
+        self.prefix = str(prefix or "").strip()
+        self.policy = policy
+        self._stop = False
+
+    def stop(self):
+        self._stop = True
+        try:
+            self.runner.client.interrupt()
+        except Exception:
+            pass
+
+    def _target(self, path):
+        if self.policy == "另存 _tags":
+            return path.with_name(path.stem + "_tags.txt")
+        return path.with_suffix(".txt")
+
+    def run(self):
+        success = skip = fail = 0
+        total = len(self.files)
+        started = time.time()
+        for index, path in enumerate(self.files, start=1):
+            if self._stop:
+                break
+            target = self._target(path)
+            if target.exists() and self.policy == "略過":
+                skip += 1
+                self.progress.emit(index, total, f"第 {index} / {total} 張（略過）")
+                continue
+            try:
+                text = self.runner.run_text(
+                    WORKFLOW, dict(self.values, image=str(path))
+                )
+            except Exception as exc:
+                fail += 1
+                self.failed.emit(str(path), str(exc))
+            else:
+                text = str(text or "").strip()
+                if not text:
+                    fail += 1
+                    self.failed.emit(str(path), "沒有得到標籤")
+                else:
+                    content = f"{self.prefix}, {text}" if self.prefix else text
+                    try:
+                        target.write_text(content + "\n", encoding="utf-8")
+                        success += 1
+                    except OSError as exc:
+                        fail += 1
+                        self.failed.emit(str(path), f"寫入失敗：{exc}")
+            elapsed = time.time() - started
+            remaining = int(elapsed / max(1, index) * (total - index))
+            self.progress.emit(index, total, f"第 {index} / {total} 張，剩餘約 {remaining} 秒")
+        self.done.emit(success, skip, fail)
+
+
+class BatchTaggerDialog(QDialog):
+    def __init__(self, tab, parent=None):
+        super().__init__(parent)
+        self.tab = tab
+        self.worker = None
+        self.failures = []
+        self.setWindowTitle("批次反推")
+        self.resize(620, 520)
+        self._build()
+
+    def _build(self):
+        layout = QVBoxLayout(self)
+        row = QHBoxLayout()
+        self.folder_edit = QLineEdit()
+        self.folder_edit.setPlaceholderText("選擇圖片資料夾")
+        browse = QPushButton("瀏覽…")
+        browse.clicked.connect(self._browse)
+        row.addWidget(self.folder_edit, 1)
+        row.addWidget(browse)
+        layout.addLayout(row)
+
+        self.count_label = QLabel("尚未選擇資料夾")
+        layout.addWidget(self.count_label)
+
+        options = QHBoxLayout()
+        options.addWidget(QLabel("已有 .txt"))
+        self.policy_combo = QComboBox()
+        self.policy_combo.addItems(["略過", "覆蓋", "另存 _tags"])
+        options.addWidget(self.policy_combo)
+        self.recursive_check = QCheckBox("包含子資料夾")
+        self.recursive_check.toggled.connect(self._refresh_count)
+        options.addWidget(self.recursive_check)
+        options.addStretch(1)
+        layout.addLayout(options)
+
+        prefix_row = QHBoxLayout()
+        prefix_row.addWidget(QLabel("固定前綴"))
+        self.prefix_edit = QLineEdit()
+        self.prefix_edit.setPlaceholderText("例如訓練用觸發詞（可留空）")
+        prefix_row.addWidget(self.prefix_edit, 1)
+        layout.addLayout(prefix_row)
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 1)
+        self.progress_bar.setValue(0)
+        layout.addWidget(self.progress_bar)
+        self.progress_label = QLabel("")
+        layout.addWidget(self.progress_label)
+
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setPlaceholderText("失敗清單會出現在這裡")
+        layout.addWidget(self.log, 1)
+
+        buttons = QHBoxLayout()
+        self.start_button = QPushButton("開始")
+        self.start_button.setProperty("primary", True)
+        self.start_button.clicked.connect(self.start)
+        self.stop_button = QPushButton("中斷")
+        self.stop_button.setEnabled(False)
+        self.stop_button.clicked.connect(self.stop)
+        self.copy_button = QPushButton("複製失敗清單")
+        self.copy_button.clicked.connect(self._copy_failures)
+        close_button = QPushButton("關閉")
+        close_button.clicked.connect(self.reject)
+        buttons.addWidget(self.start_button)
+        buttons.addWidget(self.stop_button)
+        buttons.addStretch(1)
+        buttons.addWidget(self.copy_button)
+        buttons.addWidget(close_button)
+        layout.addLayout(buttons)
+
+    def _browse(self):
+        path = QFileDialog.getExistingDirectory(self, "選擇圖片資料夾", self.folder_edit.text())
+        if path:
+            self.folder_edit.setText(path)
+            self._refresh_count()
+
+    def files(self):
+        root = Path(self.folder_edit.text().strip())
+        if not root.exists():
+            return []
+        suffixes = {".png", ".jpg", ".jpeg", ".webp"}
+        iterator = root.rglob("*") if self.recursive_check.isChecked() else root.glob("*")
+        return sorted(
+            path for path in iterator if path.is_file() and path.suffix.lower() in suffixes
+        )
+
+    def _refresh_count(self, *_args):
+        files = self.files()
+        self.count_label.setText(f"找到 {len(files)} 張圖片" if files else "尚未選擇資料夾")
+
+    def start(self):
+        files = self.files()
+        if not files:
+            self.count_label.setText("沒有可處理的圖片")
+            return
+        if self.worker is not None and self.worker.isRunning():
+            return
+        values = self.tab._values()
+        values.pop("image", None)
+        runner = WorkflowRunner(self.tab.client_getter(), self.tab.workflows_dir)
+        self.failures = []
+        self.log.setPlainText("")
+        self.progress_bar.setRange(0, len(files))
+        self.progress_bar.setValue(0)
+        self.start_button.setEnabled(False)
+        self.stop_button.setEnabled(True)
+        self.worker = BatchTaggerWorker(
+            runner,
+            files,
+            values,
+            self.prefix_edit.text(),
+            self.policy_combo.currentText(),
+            self,
+        )
+        self.worker.progress.connect(self._on_progress)
+        self.worker.failed.connect(self._on_failed)
+        self.worker.done.connect(self._on_done)
+        self.worker.finished.connect(self.worker.deleteLater)
+        self.worker.start()
+
+    def stop(self):
+        if self.worker is not None:
+            self.progress_label.setText("正在中斷…")
+            self.worker.stop()
+
+    def _on_progress(self, done, total, text):
+        self.progress_bar.setValue(done)
+        self.progress_label.setText(f"{text}（{done} / {total}）")
+
+    def _on_failed(self, path, error):
+        self.failures.append(f"{path}：{error}")
+        self.log.appendPlainText(self.failures[-1])
+
+    def _on_done(self, success, skip, fail):
+        self.start_button.setEnabled(True)
+        self.stop_button.setEnabled(False)
+        self.progress_label.setText(f"成功 {success}、略過 {skip}、失敗 {fail}")
+        self.worker = None
+
+    def _copy_failures(self):
+        if not self.failures:
+            self.log.setPlainText("沒有失敗項目")
+            return
+        QGuiApplication.clipboard().setText("\n".join(self.failures))
+        self.log.appendPlainText("已複製失敗清單")
 
 
 class TaggerTab(QWidget):
@@ -116,8 +334,11 @@ class TaggerTab(QWidget):
         self.interrupt_button = QPushButton("中斷")
         self.interrupt_button.setEnabled(False)
         self.interrupt_button.clicked.connect(self.interrupt)
+        self.batch_button = QPushButton("批次資料夾…")
+        self.batch_button.clicked.connect(self._open_batch)
         actions.addWidget(self.run_button)
         actions.addWidget(self.interrupt_button)
+        actions.addWidget(self.batch_button)
         actions.addStretch(1)
         right.addLayout(actions)
 
@@ -187,6 +408,11 @@ class TaggerTab(QWidget):
 
     def set_image(self, path):
         self.drop_box.set_image(path)
+
+    def _open_batch(self):
+        dialog = BatchTaggerDialog(self, self)
+        self._batch_dialog = dialog
+        dialog.exec()
 
     def caption_image(self, path):
         self.drop_box.set_image(path)
