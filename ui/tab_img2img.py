@@ -27,7 +27,7 @@ class Img2ImgTab(GenerateTab):
         box = QWidget()
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.drop_box = ImageDropBox()
+        self.drop_box = ImageDropBox(compact=True)
         self.drop_box.image_changed.connect(self._input_changed)
         self.reverse_button = QPushButton("反推目前輸入圖")
         self.reverse_button.setToolTip("用 WD14 標籤模型反推這張圖，結果填入正向提示詞")

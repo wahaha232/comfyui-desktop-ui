@@ -34,7 +34,14 @@ from PySide6.QtWidgets import (
 from core.sidecar import write_sidecar
 from core.translator import Translator
 from core.workflow_runner import WorkflowRunner
-from ui.widgets import CollapsibleCard, ImagePreview, LabeledSlider, PreviewPane, ThumbStrip
+from ui.widgets import (
+    CollapsibleCard,
+    ElidedComboBox,
+    ImagePreview,
+    LabeledSlider,
+    PreviewPane,
+    ThumbStrip,
+)
 from ui.workers import FunctionWorker, GenerateWorker
 
 QUALITY_PRESETS = {"快速": (12, 6), "標準": (25, 7), "精細": (40, 7)}
@@ -131,12 +138,12 @@ class GenerateTab(QWidget):
 
         action_col = QVBoxLayout()
         action_col.setSpacing(4)
-        self.generate_button = QPushButton(qta.icon("mdi6.play"), "產生")
+        self.generate_button = QPushButton(qta.icon("mdi6.play"), "生成")
         self.generate_button.setDefault(True)
         self.generate_button.setMinimumHeight(42)
         self.generate_button.setMinimumWidth(116)
         self.generate_button.clicked.connect(self.generate)
-        self.interrupt_button = QPushButton(qta.icon("mdi6.stop"), "中止")
+        self.interrupt_button = QPushButton(qta.icon("mdi6.stop"), "中斷")
         self.interrupt_button.setEnabled(False)
         self.interrupt_button.clicked.connect(self.interrupt)
         action_col.addWidget(self.generate_button)
@@ -153,7 +160,7 @@ class GenerateTab(QWidget):
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
         left_scroll.setMinimumWidth(220)
-        left_scroll.setMaximumWidth(244)
+        left_scroll.setMaximumWidth(260)
         left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         card_host = QWidget()
         cards = QVBoxLayout(card_host)
@@ -189,7 +196,12 @@ class GenerateTab(QWidget):
         self.thumbs.setContextMenuPolicy(Qt.CustomContextMenu)
         self.thumbs.customContextMenuRequested.connect(self._thumb_menu)
         right.addWidget(self.thumbs)
-        right.addLayout(self._result_buttons())
+        self.actions_widget = QWidget()
+        actions_layout = QHBoxLayout(self.actions_widget)
+        actions_layout.setContentsMargins(0, 0, 0, 0)
+        actions_layout.addLayout(self._result_buttons())
+        self.actions_widget.setVisible(False)
+        right.addWidget(self.actions_widget)
         body.addLayout(right, 1)
         splitter.addWidget(body_widget)
         splitter.setStretchFactor(0, 0)
@@ -681,7 +693,7 @@ class GenerateTab(QWidget):
 
     def _model_row(self):
         row = QHBoxLayout()
-        self.model_combo = QComboBox()
+        self.model_combo = ElidedComboBox()
         self.model_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.model_combo.setMinimumContentsLength(6)
         self.model_combo.setMinimumWidth(0)
@@ -982,6 +994,7 @@ class GenerateTab(QWidget):
         self.results = []
         self.thumbs.clear()
         self.thumbs.setVisible(False)
+        self.actions_widget.setVisible(False)
         self._adult_by_path = {}
         self.preview.clear_image()
         self.message.emit(f"全模型批次：{len(jobs)} 個模型，seed {seed}")
@@ -1013,6 +1026,7 @@ class GenerateTab(QWidget):
         self.results = []
         self.thumbs.clear()
         self.thumbs.setVisible(False)
+        self.actions_widget.setVisible(False)
         self._adult_by_path = {}
         self.preview.clear_image()
         self._start_next()
@@ -1055,6 +1069,7 @@ class GenerateTab(QWidget):
         self._last_seed = self._worker.current_seed() if self._worker else None
         if paths:
             self.thumbs.setVisible(True)
+            self.actions_widget.setVisible(True)
         for path in paths:
             self.results.append(path)
             self._adult_by_path[path] = getattr(self, "_current_adult", False)
@@ -1113,6 +1128,7 @@ class GenerateTab(QWidget):
 
     def _show_path(self, path):
         self.preview.set_image(path)
+        self.actions_widget.setVisible(True)
         adult = self._adult_by_path.get(path)
         if adult is None:
             adult = self._sidecar_adult(path)
@@ -1180,6 +1196,7 @@ class GenerateTab(QWidget):
         self.results.append(path)
         self._adult_by_path[path] = adult
         self.thumbs.setVisible(True)
+        self.actions_widget.setVisible(True)
         self.thumbs.add_image(path)
         self.preview.set_image(path)
         self.message.emit(f"已放大 {ratio:g} 倍：{Path(path).name}")

@@ -74,6 +74,46 @@ def read_sidecar_params(path):
     return data
 
 
+def format_readable(item, params):
+    params = params if isinstance(params, dict) else {}
+    lines = []
+    lines.append(f"提示詞：{params.get('positive') or '（無）'}")
+    lines.append(f"反向：{params.get('negative') or '（無）'}")
+    if params.get("ckpt"):
+        lines.append(f"模型：{params.get('ckpt')}")
+    if params.get("width") and params.get("height"):
+        lines.append(f"尺寸：{params.get('width')}×{params.get('height')}")
+    if params.get("steps") is not None:
+        lines.append(f"步數：{params.get('steps')}")
+    if params.get("cfg") is not None:
+        lines.append(f"CFG：{params.get('cfg')}")
+    if params.get("seed") is not None:
+        lines.append(f"種子：{params.get('seed')}")
+    if params.get("denoise") is not None:
+        lines.append(f"重繪幅度：{params.get('denoise')}")
+    loras = params.get("loras") or []
+    if loras:
+        names = []
+        for lora in loras:
+            if isinstance(lora, dict):
+                names.append(f"{lora.get('name')}（{lora.get('strength_model', 1.0)}）")
+            elif lora:
+                names.append(str(lora))
+        lines.append("LoRA：" + "、".join(names))
+    source = params.get("input_image") or params.get("source_image")
+    if source:
+        lines.append(f"來源圖：{source}")
+    try:
+        created = datetime.fromtimestamp(item.get("mtime") or 0).strftime("%Y-%m-%d %H:%M")
+    except (OSError, ValueError, OverflowError):
+        created = "（未知）"
+    lines.append(f"建立時間：{created}")
+    if item.get("workflow"):
+        lines.append(f"工作流程：{item.get('workflow')}")
+    lines.append(f"成人標記：{'是' if item.get('adult') else '否'}")
+    return "\n".join(lines)
+
+
 def parse_embedded_prompt(path):
     reader = QImageReader(str(path))
     text = reader.text("prompt")
@@ -300,6 +340,11 @@ class HistoryTab(QWidget):
         self.params_view.setReadOnly(True)
         self.params_view.setMinimumHeight(140)
         detail.content_layout.addWidget(self.params_view)
+        self.raw_button = QPushButton("顯示原始資料")
+        self.raw_button.setCheckable(True)
+        self.raw_button.setEnabled(False)
+        self.raw_button.toggled.connect(self._toggle_raw)
+        detail.content_layout.addWidget(self.raw_button, 0, Qt.AlignLeft)
         buttons = QHBoxLayout()
         self.restore_button = QPushButton("還原參數")
         self.restore_button.clicked.connect(self._restore)
@@ -430,6 +475,11 @@ class HistoryTab(QWidget):
             button.setEnabled(has)
         self.preview.clear_image()
         self.params_view.setPlainText("")
+        self._raw_json = ""
+        self._readable = ""
+        self.raw_button.setChecked(False)
+        self.raw_button.setText("顯示原始資料")
+        self.raw_button.setEnabled(has)
         if not has:
             return
         self.preview.set_image(item["path"])
@@ -441,10 +491,17 @@ class HistoryTab(QWidget):
             params = parse_embedded_prompt(item["path"]) or {}
             if params:
                 info["note"] = "沒有 .json，參數讀自 PNG 內嵌 prompt"
-        text = json.dumps({"params": params, "info": info}, ensure_ascii=False, indent=1)
-        self.params_view.setPlainText(text)
+        self._raw_json = json.dumps({"params": params, "info": info}, ensure_ascii=False, indent=1)
+        self._readable = format_readable(item, params)
+        self.params_view.setPlainText(self._readable)
         self.to_face_button.setVisible(not item["adult"])
         self.restore_button.setEnabled(bool(params))
+
+    def _toggle_raw(self, checked):
+        if not self._current:
+            return
+        self.params_view.setPlainText(self._raw_json if checked else self._readable)
+        self.raw_button.setText("隱藏原始資料" if checked else "顯示原始資料")
 
     def _restore(self):
         if not self._current:

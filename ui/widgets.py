@@ -13,6 +13,7 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -22,6 +23,10 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QSizePolicy,
     QSlider,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionComboBox,
+    QStylePainter,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -34,6 +39,43 @@ VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 def load_qimage(path):
     image = QImage(str(path))
     return None if image.isNull() else image
+
+
+MODEL_SUFFIXES = (".safetensors", ".ckpt", ".pt", ".bin", ".pth")
+
+
+def short_model_name(text):
+    name = str(text).rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    lower = name.lower()
+    for suffix in MODEL_SUFFIXES:
+        if lower.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
+
+
+class _ModelItemDelegate(QStyledItemDelegate):
+    def displayText(self, value, locale):
+        return short_model_name(value)
+
+
+class ElidedComboBox(QComboBox):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setItemDelegate(_ModelItemDelegate(self))
+        self.currentTextChanged.connect(self.setToolTip)
+
+    def display_text(self, text):
+        short = short_model_name(text)
+        metrics = self.fontMetrics()
+        return metrics.elidedText(short, Qt.ElideMiddle, max(80, self.width() - 44))
+
+    def paintEvent(self, event):
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        option.currentText = self.display_text(option.currentText)
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.CC_ComboBox, option)
+        painter.drawControl(QStyle.CE_ComboBoxLabel, option)
 
 
 class MaskCanvas(QWidget):
@@ -364,18 +406,22 @@ class ThumbStrip(QListWidget):
 class ImageDropBox(QFrame):
     image_changed = Signal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, compact=False):
         super().__init__(parent)
         self._path = None
         self._image = None
         self.setAcceptDrops(True)
         self.setFrameShape(QFrame.StyledPanel)
-        self.setMinimumHeight(160)
+        self.setMinimumHeight(110 if compact else 160)
+        if compact:
+            self.setMaximumHeight(170)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
         self.thumb = QLabel("拖放圖片到這裡，或點擊選檔\n(png / jpg / webp)")
         self.thumb.setAlignment(Qt.AlignCenter)
-        self.thumb.setMinimumHeight(120)
+        self.thumb.setMinimumHeight(80 if compact else 120)
+        if compact:
+            self.thumb.setMaximumHeight(130)
         layout.addWidget(self.thumb)
         self._placeholder = self.thumb.text()
         self.name_label = QLabel("")
@@ -707,6 +753,13 @@ class CollapsibleCard(QWidget):
         layout.addWidget(self.content)
         self.header.clicked.connect(self._on_clicked)
         self._apply_state()
+        self.header.setStyleSheet(
+            "QToolButton { background: transparent; border: none; text-align: left;"
+            " padding: 2px 0; font-weight: bold; }"
+            "QToolButton:checked { background: transparent; }"
+            "QToolButton:hover { background-color: rgba(128,128,128,0.10);"
+            " border-radius: 4px; }"
+        )
         self.setStyleSheet(
             "CollapsibleCard { background-color: rgba(128,128,128,0.10); border-radius: 8px; }"
         )
