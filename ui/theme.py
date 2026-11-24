@@ -26,6 +26,8 @@ def _overrides(key):
     primary_hover = "#1de9b6" if dark else "#009688"
     primary_text = "#06231f" if dark else "#ffffff"
     track = "rgba(255, 255, 255, 0.06)" if dark else "rgba(0, 0, 0, 0.06)"
+    segment_text = "#e6edf3" if dark else "#1f2937"
+    segment_checked = "rgba(0, 191, 165, 0.30)" if dark else "rgba(0, 137, 123, 0.18)"
     family = _font_family()
     font_rule = f'font-family: "{family}";' if family else ""
     return f"""
@@ -41,7 +43,7 @@ QToolButton, QCheckBox, QRadioButton, QLabel {{ text-transform: none; }}
 QPushButton:hover {{ background-color: {hover}; }}
 QPushButton:pressed {{ background-color: {pressed}; }}
 QPushButton:disabled {{ color: {disabled}; background: transparent; }}
-QPushButton[primary="true"] {{
+QPushButton[primary="true"], QPushButton[primary="true"]:default {{
     background-color: {primary};
     color: {primary_text};
     font-weight: bold;
@@ -50,6 +52,19 @@ QPushButton[primary="true"] {{
 QPushButton[primary="true"]:hover {{ background-color: {primary_hover}; }}
 QPushButton[primary="true"]:disabled {{ background-color: {hover}; color: {disabled}; }}
 QPushButton[adult="true"] {{ background-color: #d97706; color: white; font-weight: bold; }}
+QPushButton[segment="true"] {{
+    background-color: rgba(128, 128, 128, 0.10);
+    padding: 4px 6px;
+    color: {segment_text};
+}}
+QPushButton[segment="true"]:hover {{ background-color: {hover}; }}
+QPushButton[segment="true"]:checked {{
+    background-color: {segment_checked};
+    color: {segment_text};
+    font-weight: bold;
+}}
+QToolButton {{ border: none; background: transparent; border-radius: 6px; padding: 4px; }}
+QToolButton:hover {{ background-color: {hover}; }}
 QProgressBar {{
     border: none;
     background-color: {track};

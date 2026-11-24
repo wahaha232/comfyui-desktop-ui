@@ -2,12 +2,20 @@ import json
 import time
 from pathlib import Path
 
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 from PySide6.QtGui import QImage
 
 from core.workflow_runner import WorkflowRunner
 from ui.generate_tab import GenerateTab
-from ui.widgets import ImageDropBox, LabeledSlider, MaskCanvas
+from ui.widgets import ImageDropBox, ImagePreview, LabeledSlider, MaskCanvas
 from ui.workers import FunctionWorker
 
 
@@ -139,7 +147,59 @@ class Img2ImgTab(GenerateTab):
         self._extra_sliders.addWidget(hint)
 
     def _preset_names(self):
-        return ["沿用原圖", "512×768", "768×512", "832×1216", "自訂"]
+        return ["沿用原圖", "2:3", "3:2", "1:1", "自訂"]
+
+    def _build_preview_top(self):
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(2)
+        self.compare_group = QButtonGroup(self)
+        self.compare_group.setExclusive(True)
+        self.compare_buttons = {}
+        for name in ("結果", "對照"):
+            button = QPushButton(name)
+            button.setCheckable(True)
+            button.setProperty("segment", True)
+            button.setMinimumHeight(26)
+            button.clicked.connect(lambda _=False, n=name: self._compare_selected(n))
+            self.compare_group.addButton(button)
+            self.compare_buttons[name] = button
+            row.addWidget(button)
+        self.compare_buttons["結果"].setChecked(True)
+        row.addStretch(1)
+        return box
+
+    def _after_build(self):
+        self.compare_page = QWidget()
+        layout = QHBoxLayout(self.compare_page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        self.compare_input = ImagePreview(placeholder="原圖")
+        self.compare_result = ImagePreview(placeholder="結果")
+        layout.addWidget(self.compare_input, 1)
+        layout.addWidget(self.compare_result, 1)
+        self.view_stack.addWidget(self.compare_page)
+
+    def _compare_selected(self, name):
+        if name == "對照":
+            self.view_stack.setCurrentWidget(self.compare_page)
+            path = self.drop_box.path()
+            if path:
+                self.compare_input.set_image(path)
+            current = self._current_path()
+            if current:
+                self.compare_result.set_image(current)
+        else:
+            self.view_stack.setCurrentWidget(self.preview_pane)
+
+    def _on_path_shown(self, path):
+        if hasattr(self, "compare_result"):
+            self.compare_result.set_image(path)
+            if self.compare_buttons["對照"].isChecked():
+                input_path = self.drop_box.path()
+                if input_path:
+                    self.compare_input.set_image(input_path)
 
     def _size_selected(self, name):
         super()._size_selected(name)
@@ -166,6 +226,8 @@ class Img2ImgTab(GenerateTab):
     def _input_changed(self, path):
         if getattr(self, "mask_canvas", None) is not None and self.inpaint_check.isChecked():
             self.mask_canvas.set_image(path)
+        if hasattr(self, "compare_input"):
+            self.compare_input.set_image(path)
         if self._selected_size_name() == "沿用原圖":
             self._size_selected("沿用原圖")
 

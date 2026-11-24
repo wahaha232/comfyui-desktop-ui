@@ -1,14 +1,16 @@
+import fnmatch
 import json
 import random
 from pathlib import Path
 
 import qtawesome as qta
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QIntValidator
+from PySide6.QtGui import QCursor, QDesktopServices, QIntValidator, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QDialog,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -23,6 +25,8 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSlider,
     QSpinBox,
+    QSplitter,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -30,8 +34,11 @@ from PySide6.QtWidgets import (
 from core.sidecar import write_sidecar
 from core.translator import Translator
 from core.workflow_runner import WorkflowRunner
-from ui.widgets import ImagePreview, LabeledSlider, ThumbStrip
+from ui.widgets import CollapsibleCard, ImagePreview, LabeledSlider, PreviewPane, ThumbStrip
 from ui.workers import FunctionWorker, GenerateWorker
+
+QUALITY_PRESETS = {"快速": (12, 6), "標準": (25, 7), "精細": (40, 7)}
+DEFAULT_SDXL_MODELS = ["ponyDiffusion*", "bigASP*"]
 
 FALLBACK_OBJECT_INFO = {
     "sampler_name": ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "ddim"],
@@ -58,7 +65,7 @@ class GenerateTab(QWidget):
 
     workflow_name = "txt2img"
     tab_key = "txt2img"
-    default_preset = "512?768"
+    default_preset = "2:3"
     auto_upscale_supported = False
     supports_styles = False
 
@@ -74,6 +81,7 @@ class GenerateTab(QWidget):
         self._remaining = 0
         self._interrupted = False
         self._last_seed = None
+        self._restored_size = None
         self._upscale_workers = set()
         self.translator = Translator()
         self._style_queue = []
@@ -86,51 +94,167 @@ class GenerateTab(QWidget):
         QTimer.singleShot(50, self.reload_object_info)
 
     def _build(self):
-        main = QHBoxLayout(self)
-        main.setContentsMargins(8, 8, 8, 8)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(10, 8, 10, 8)
+        root.setSpacing(6)
+
+        splitter = QSplitter(Qt.Vertical)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(2)
+        splitter.setStyleSheet("QSplitter::handle { background: transparent; }")
+
+        prompt_widget = QWidget()
+        prompt_row = QHBoxLayout(prompt_widget)
+        prompt_row.setContentsMargins(0, 0, 0, 0)
+        prompt_row.setSpacing(8)
+        prompt_col = QVBoxLayout()
+        prompt_col.setSpacing(4)
+        self.positive = QPlainTextEdit()
+        self.positive.setPlaceholderText("描述想要生成的內容")
+        self.positive.setMinimumHeight(64)
+        self.negative = QPlainTextEdit()
+        self.negative.setPlaceholderText("不想出現的內容")
+        self.negative.setFixedHeight(54)
+        self.negative.setVisible(False)
+        self.negative_toggle = QPushButton("反向：未設定 ▼")
+        self.negative_toggle.setCheckable(True)
+        self.negative_toggle.setChecked(False)
+        self.negative_toggle.clicked.connect(self._toggle_negative)
+        prompt_col.addWidget(self.positive, 1)
+        negative_row = QHBoxLayout()
+        negative_row.setContentsMargins(0, 0, 0, 0)
+        negative_row.addWidget(self.negative_toggle)
+        negative_row.addStretch(1)
+        prompt_col.addLayout(negative_row)
+        prompt_col.addWidget(self.negative)
+        prompt_row.addLayout(prompt_col, 1)
+
+        action_col = QVBoxLayout()
+        action_col.setSpacing(4)
+        self.generate_button = QPushButton(qta.icon("mdi6.play"), "產生")
+        self.generate_button.setDefault(True)
+        self.generate_button.setMinimumHeight(42)
+        self.generate_button.setMinimumWidth(116)
+        self.generate_button.clicked.connect(self.generate)
+        self.interrupt_button = QPushButton(qta.icon("mdi6.stop"), "中止")
+        self.interrupt_button.setEnabled(False)
+        self.interrupt_button.clicked.connect(self.interrupt)
+        action_col.addWidget(self.generate_button)
+        action_col.addWidget(self.interrupt_button)
+        action_col.addStretch(1)
+        prompt_row.addLayout(action_col)
+        splitter.addWidget(prompt_widget)
+
+        body_widget = QWidget()
+        body = QHBoxLayout(body_widget)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(10)
 
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
-        left_widget = QWidget()
-        left = QVBoxLayout(left_widget)
-        left_scroll.setWidget(left_widget)
-        left_scroll.setMinimumWidth(360)
+        left_scroll.setMinimumWidth(220)
+        left_scroll.setMaximumWidth(244)
+        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        card_host = QWidget()
+        cards = QVBoxLayout(card_host)
+        cards.setContentsMargins(0, 0, 4, 0)
+        cards.setSpacing(8)
+        cards.addWidget(self._build_basic_card())
+        cards.addWidget(self._build_advanced_card())
+        cards.addStretch(1)
+        left_scroll.setWidget(card_host)
+        body.addWidget(left_scroll)
 
-        left.addLayout(self._preset_row())
-        left.addLayout(self._model_row())
-        left.addWidget(self._build_extra_top())
-        left.addWidget(QLabel("正向提示詞"))
-        self.positive = QPlainTextEdit()
-        self.positive.setPlaceholderText("描述想要生成的內容")
-        self.positive.setFixedHeight(84)
-        left.addWidget(self.positive)
-        left.addWidget(QLabel("反向提示詞"))
-        self.negative = QPlainTextEdit()
-        self.negative.setPlaceholderText("不想出現的內容")
-        self.negative.setFixedHeight(60)
-        left.addWidget(self.negative)
+        right = QVBoxLayout()
+        right.setSpacing(6)
+        preview_top = self._build_preview_top()
+        if preview_top is not None:
+            right.addWidget(preview_top)
+        self.preview = ImagePreview(placeholder="輸入提示詞後按生成")
+        self.preview.setStyleSheet("color: #9aa4b2;")
+        self.preview_pane = PreviewPane(self.preview)
+        self.preview_pane.open_folder.connect(self._open_folder)
+        self.preview_pane.zoom.connect(self._open_original)
+        self.preview_pane.more.connect(self._show_more_menu)
+        self.view_stack = QStackedWidget()
+        self.view_stack.addWidget(self.preview_pane)
+        right.addWidget(self.view_stack, 1)
+        preview_bottom = self._build_preview_bottom()
+        if preview_bottom is not None:
+            right.addWidget(preview_bottom)
+        self.thumbs = ThumbStrip()
+        self.thumbs.setFixedHeight(96)
+        self.thumbs.setVisible(False)
+        self.thumbs.selected_path.connect(self._show_path)
+        self.thumbs.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.thumbs.customContextMenuRequested.connect(self._thumb_menu)
+        right.addWidget(self.thumbs)
+        right.addLayout(self._result_buttons())
+        body.addLayout(right, 1)
+        splitter.addWidget(body_widget)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([112, 648])
+        root.addWidget(splitter, 1)
 
+        self.negative.textChanged.connect(self._update_negative_label)
+        self._sync_quality()
+        self._after_build()
+
+    def _after_build(self):
+        pass
+
+    def _build_basic_card(self):
+        self.basic_card = CollapsibleCard("基本", expanded=True)
+        layout = self.basic_card.content_layout
+        extra_top = self._build_extra_top()
+        if extra_top is not None:
+            layout.addWidget(extra_top)
+        self._extra_sliders = QVBoxLayout()
+        self._extra_sliders.setSpacing(4)
+        layout.addLayout(self._extra_sliders)
+        self._build_extra_sliders()
+        layout.addLayout(self._model_row())
+        layout.addWidget(self._build_size_section())
+        layout.addWidget(self._build_quality_section())
+        layout.addLayout(self._seed_row())
+        layout.addLayout(self._count_row())
+        return self.basic_card
+
+    def _build_advanced_card(self):
+        self.advanced_card = CollapsibleCard("進階", expanded=self._advanced_open())
+        layout = self.advanced_card.content_layout
         sampler_row = QHBoxLayout()
         self.sampler_combo = QComboBox()
         self.scheduler_combo = QComboBox()
         sampler_row.addWidget(self._labeled("取樣器", self.sampler_combo))
         sampler_row.addWidget(self._labeled("排程器", self.scheduler_combo))
-        left.addLayout(sampler_row)
+        layout.addLayout(sampler_row)
 
         sliders = QHBoxLayout()
         self.steps_slider = LabeledSlider("步數", 1, 60, 1, 25, decimals=0)
         self.cfg_slider = LabeledSlider("CFG", 1, 15, 0.5, 7, decimals=1)
         sliders.addWidget(self.steps_slider)
         sliders.addWidget(self.cfg_slider)
-        left.addLayout(sliders)
+        layout.addLayout(sliders)
+        self.steps_slider.valueChanged.connect(self._sync_quality)
+        self.cfg_slider.valueChanged.connect(self._sync_quality)
 
-        self._extra_sliders = QVBoxLayout()
-        left.addLayout(self._extra_sliders)
-        self._build_extra_sliders()
+        self.loras_layout = QVBoxLayout()
+        self.loras_layout.setSpacing(4)
+        layout.addLayout(self.loras_layout)
+        self._lora_rows = []
+        self._lora_names = []
+        self.lora_button = QPushButton(qta.icon("mdi6.plus"), "加入 LoRA")
+        self.lora_button.clicked.connect(lambda: self._add_lora_row())
+        layout.addWidget(self.lora_button)
 
-        left.addWidget(self._size_group())
-        left.addLayout(self._seed_row())
-        left.addLayout(self._count_row())
+        self.styles_button = QPushButton(qta.icon("mdi6.palette-swatch"), "全模型批次")
+        self.styles_button.setToolTip("用所有 checkpoint 各產一張（與 TG /styles 相同）")
+        self.styles_button.clicked.connect(self.generate_styles)
+        self.styles_button.setVisible(self.supports_styles)
+        layout.addWidget(self.styles_button)
+
         if self.auto_upscale_supported:
             auto_row = QHBoxLayout()
             self.auto_upscale_check = QCheckBox("生成後自動放大")
@@ -141,44 +265,231 @@ class GenerateTab(QWidget):
             self.auto_upscale_combo.setCurrentIndex(1)
             auto_row.addWidget(self.auto_upscale_check)
             auto_row.addWidget(self.auto_upscale_combo)
-            auto_row.addStretch(1)
-            left.addLayout(auto_row)
+            layout.addLayout(auto_row)
 
-        self.loras_layout = QVBoxLayout()
-        left.addLayout(self.loras_layout)
-        self.lora_button = QPushButton(qta.icon("mdi6.plus"), "加入 LoRA")
-        self.lora_button.clicked.connect(lambda: self._add_lora_row())
-        left.addWidget(self.lora_button)
-        self._lora_rows = []
-        self._lora_names = []
-        left.addStretch(1)
+        layout.addLayout(self._preset_row())
+        self.advanced_card.toggled.connect(self._remember_advanced)
+        return self.advanced_card
 
-        buttons = QHBoxLayout()
-        self.generate_button = QPushButton(qta.icon("mdi6.play"), "產生")
-        self.generate_button.setDefault(True)
-        self.generate_button.clicked.connect(self.generate)
-        self.styles_button = QPushButton(qta.icon("mdi6.palette-swatch"), "全模型批次")
-        self.styles_button.setToolTip("用所有 checkpoint 各產一張（與 TG /styles 相同）")
-        self.styles_button.clicked.connect(self.generate_styles)
-        self.styles_button.setVisible(self.supports_styles)
-        self.interrupt_button = QPushButton(qta.icon("mdi6.stop"), "中止")
-        self.interrupt_button.setEnabled(False)
-        self.interrupt_button.clicked.connect(self.interrupt)
-        buttons.addWidget(self.generate_button, 2)
-        buttons.addWidget(self.styles_button, 1)
-        buttons.addWidget(self.interrupt_button, 1)
-        left.addLayout(buttons)
+    def _build_size_section(self):
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        layout.addWidget(QLabel("尺寸比例"))
+        row = QHBoxLayout()
+        row.setSpacing(2)
+        self.size_group = QButtonGroup(self)
+        self.size_group.setExclusive(True)
+        self._size_buttons = {}
+        for name in self._preset_names():
+            btn = QPushButton(name)
+            btn.setCheckable(True)
+            btn.setProperty("segment", True)
+            btn.setMinimumHeight(26)
+            btn.clicked.connect(lambda _=False, n=name: self._size_selected(n))
+            self.size_group.addButton(btn)
+            self._size_buttons[name] = btn
+            row.addWidget(btn)
+        layout.addLayout(row)
 
-        right = QVBoxLayout()
-        self.preview = ImagePreview()
-        self.thumbs = ThumbStrip()
-        self.thumbs.selected_path.connect(self._show_path)
-        right.addWidget(self.preview, 1)
-        right.addWidget(self.thumbs)
-        right.addLayout(self._result_buttons())
+        self.size_spin_widget = QWidget()
+        spin_row = QHBoxLayout(self.size_spin_widget)
+        spin_row.setContentsMargins(0, 0, 0, 0)
+        self.width_spin = QSpinBox()
+        self.height_spin = QSpinBox()
+        for spin in (self.width_spin, self.height_spin):
+            spin.setRange(64, 4096)
+            spin.setSingleStep(8)
+            spin.setValue(512)
+        self.width_spin.valueChanged.connect(lambda v: self._snap_spin(self.width_spin, v))
+        self.height_spin.valueChanged.connect(lambda v: self._snap_spin(self.height_spin, v))
+        spin_row.addWidget(QLabel("寬"))
+        spin_row.addWidget(self.width_spin)
+        spin_row.addWidget(QLabel("高"))
+        spin_row.addWidget(self.height_spin)
+        spin_row.addStretch(1)
+        self.size_spin_widget.setVisible(False)
+        layout.addWidget(self.size_spin_widget)
+        self.size_hint = QLabel("")
+        self.size_hint.setStyleSheet("color: gray; font-size: 11px;")
+        layout.addWidget(self.size_hint)
+        return box
 
-        main.addWidget(left_scroll, 5)
-        main.addLayout(right, 7)
+    def _build_quality_section(self):
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        layout.addWidget(QLabel("品質"))
+        row = QHBoxLayout()
+        row.setSpacing(2)
+        self.quality_group = QButtonGroup(self)
+        self.quality_group.setExclusive(True)
+        self._quality_buttons = {}
+        for name in QUALITY_PRESETS:
+            btn = QPushButton(name)
+            btn.setCheckable(True)
+            btn.setProperty("segment", True)
+            btn.setMinimumHeight(26)
+            btn.clicked.connect(lambda _=False, n=name: self._quality_selected(n))
+            self.quality_group.addButton(btn)
+            self._quality_buttons[name] = btn
+            row.addWidget(btn)
+        layout.addLayout(row)
+        self.quality_hint = QLabel("")
+        self.quality_hint.setStyleSheet("color: gray; font-size: 11px;")
+        layout.addWidget(self.quality_hint)
+        return box
+
+    def _build_preview_top(self):
+        return None
+
+    def _build_preview_bottom(self):
+        return None
+
+    def _on_path_shown(self, path):
+        pass
+
+    def _toggle_negative(self, checked):
+        self.negative.setVisible(bool(checked))
+        self._update_negative_label()
+
+    def _update_negative_label(self):
+        text = self.negative.toPlainText().strip().replace("\n", " ")
+        summary = text[:40] + ("…" if len(text) > 40 else "")
+        prefix = f"反向：{summary}" if summary else "反向：未設定"
+        arrow = "▲" if self.negative.isVisible() else "▼"
+        self.negative_toggle.setText(f"{prefix} {arrow}")
+
+    def _quality_selected(self, name):
+        steps, cfg = QUALITY_PRESETS[name]
+        self._quality_applying = True
+        self.steps_slider.set_value(steps)
+        self.cfg_slider.set_value(cfg)
+        self._quality_applying = False
+        self._sync_quality()
+
+    def _sync_quality(self, *_):
+        if getattr(self, "_quality_applying", False):
+            return
+        current = (
+            int(round(self.steps_slider.value())),
+            round(float(self.cfg_slider.value()), 1),
+        )
+        matched = None
+        for name, preset in QUALITY_PRESETS.items():
+            if (preset[0], float(preset[1])) == current:
+                matched = name
+                break
+        for name, button in self._quality_buttons.items():
+            self.quality_group.setExclusive(False)
+            button.setChecked(name == matched)
+        self.quality_group.setExclusive(True)
+        self.quality_hint.setText("" if matched else "自訂")
+
+    def _advanced_open(self):
+        ui = self.settings.values.get("ui")
+        tab = ui.get(self.tab_key) if isinstance(ui, dict) else None
+        return bool(tab.get("advanced_open")) if isinstance(tab, dict) else False
+
+    def _remember_advanced(self, expanded):
+        ui = self.settings.values.get("ui")
+        if not isinstance(ui, dict):
+            ui = {}
+            self.settings.values["ui"] = ui
+        tab = ui.get(self.tab_key)
+        if not isinstance(tab, dict):
+            tab = {}
+            ui[self.tab_key] = tab
+        tab["advanced_open"] = bool(expanded)
+        try:
+            self.settings.save()
+        except OSError:
+            pass
+
+    def _is_xl(self):
+        name = self.model_combo.currentText().lower()
+        if not name:
+            return False
+        patterns = self.settings.get("sdxl_models") or DEFAULT_SDXL_MODELS
+        if any(fnmatch.fnmatch(name, str(pattern).lower()) for pattern in patterns):
+            return True
+        return "xl" in name or "pony" in name
+
+    def _ratio_size(self, name):
+        if self._is_xl():
+            sizes = {"2:3": (832, 1216), "3:2": (1216, 832), "1:1": (1024, 1024)}
+        else:
+            sizes = {"2:3": (512, 768), "3:2": (768, 512), "1:1": (512, 512)}
+        return sizes.get(name, (512, 768))
+
+    def _on_model_changed(self, _text=None):
+        name = self._selected_size_name()
+        if name == "沿用原圖":
+            self._size_selected(name)
+            return
+        restored = getattr(self, "_restored_size", None)
+        if restored:
+            self._restored_size = None
+            width, height = restored
+            self.width_spin.setValue(width)
+            self.height_spin.setValue(height)
+            self.size_hint.setText(f"{width}×{height}")
+            return
+        if name in ("2:3", "3:2", "1:1"):
+            self._size_selected(name)
+
+    def _result_menu(self, parent):
+        menu = QMenu(parent)
+        action = menu.addAction(qta.icon("mdi6.image"), "送到圖生圖")
+        action.triggered.connect(self._send_img2img)
+        path = self._current_path()
+        face = menu.addAction(qta.icon("mdi6.account"), "送到換臉")
+        face.setEnabled(bool(path) and not self._sidecar_adult(path))
+        face.triggered.connect(self._send_face)
+        caption = menu.addAction(qta.icon("mdi6.tag-text"), "反推")
+        caption.triggered.connect(self._send_caption)
+        upscale = menu.addMenu(qta.icon("mdi6.magnify-plus-outline"), "放大")
+        for ratio in (1.5, 2.0, 4.0):
+            item = upscale.addAction(f"{ratio:g} 倍")
+            item.setEnabled(bool(path))
+            item.triggered.connect(
+                lambda _checked=False, value=ratio: self._upscale_current(value)
+            )
+        menu.addSeparator()
+        folder = menu.addAction(qta.icon("mdi6.folder-open"), "開啟資料夾")
+        folder.triggered.connect(self._open_folder)
+        return menu
+
+    def _show_more_menu(self):
+        self._result_menu(self.preview_pane).exec(QCursor.pos())
+
+    def _thumb_menu(self, pos):
+        item = self.thumbs.itemAt(pos)
+        if item is None:
+            return
+        self.thumbs.setCurrentItem(item)
+        self._result_menu(self.thumbs).exec(self.thumbs.mapToGlobal(pos))
+
+    def _open_original(self):
+        path = self._current_path()
+        if not path:
+            self.message.emit("請先選一張結果")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(Path(path).name)
+        dialog.resize(900, 700)
+        layout = QVBoxLayout(dialog)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        label = QLabel()
+        label.setPixmap(QPixmap(str(path)))
+        label.setAlignment(Qt.AlignCenter)
+        scroll.setWidget(label)
+        layout.addWidget(scroll)
+        dialog.exec()
+
 
     def _labeled(self, text, widget):
         box = QWidget()
@@ -371,9 +682,14 @@ class GenerateTab(QWidget):
     def _model_row(self):
         row = QHBoxLayout()
         self.model_combo = QComboBox()
+        self.model_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.model_combo.setMinimumContentsLength(6)
+        self.model_combo.setMinimumWidth(0)
+        self.model_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.model_combo.currentTextChanged.connect(self._on_model_changed)
         self.refresh_button = QPushButton(qta.icon("mdi6.refresh"), "")
         self.refresh_button.setToolTip("重新整理模型清單")
-        self.refresh_button.setFixedWidth(36)
+        self.refresh_button.setFixedWidth(28)
         self.refresh_button.clicked.connect(self.reload_models)
         row.addWidget(QLabel("模型"))
         row.addWidget(self.model_combo, 1)
@@ -387,47 +703,7 @@ class GenerateTab(QWidget):
         pass
 
     def _preset_names(self):
-        return ["512×768", "768×512", "832×1216", "自訂"]
-
-    def _size_group(self):
-        group = QGroupBox("尺寸")
-        layout = QVBoxLayout(group)
-        row = QHBoxLayout()
-        self.size_group = QButtonGroup(self)
-        self.size_group.setExclusive(True)
-        self._preset_sizes = {
-            "512×768": (512, 768),
-            "768×512": (768, 512),
-            "832×1216": (832, 1216),
-        }
-        for name in self._preset_names():
-            btn = QPushButton(name)
-            btn.setCheckable(True)
-            btn.clicked.connect(lambda _=False, n=name: self._size_selected(n))
-            self.size_group.addButton(btn)
-            row.addWidget(btn)
-        layout.addLayout(row)
-        self.size_spin_widget = QWidget()
-        spin_row = QHBoxLayout(self.size_spin_widget)
-        spin_row.setContentsMargins(0, 0, 0, 0)
-        self.width_spin = QSpinBox()
-        self.height_spin = QSpinBox()
-        for spin in (self.width_spin, self.height_spin):
-            spin.setRange(64, 4096)
-            spin.setSingleStep(8)
-            spin.setValue(512)
-        self.width_spin.valueChanged.connect(lambda v: self._snap_spin(self.width_spin, v))
-        self.height_spin.valueChanged.connect(lambda v: self._snap_spin(self.height_spin, v))
-        spin_row.addWidget(QLabel("寬"))
-        spin_row.addWidget(self.width_spin)
-        spin_row.addWidget(QLabel("高"))
-        spin_row.addWidget(self.height_spin)
-        spin_row.addStretch(1)
-        self.size_spin_widget.setVisible(False)
-        layout.addWidget(self.size_spin_widget)
-        self.size_hint = QLabel("")
-        layout.addWidget(self.size_hint)
-        return group
+        return ["2:3", "3:2", "1:1", "自訂"]
 
     def _snap_spin(self, spin, value):
         snapped = max(64, int(round(value / 8.0)) * 8)
@@ -439,10 +715,13 @@ class GenerateTab(QWidget):
         self.seed_edit = QLineEdit("-1")
         self.seed_edit.setValidator(QIntValidator(-1, 2**31 - 1, self))
         self.seed_edit.setToolTip("-1 = 隨機")
-        dice = QPushButton(qta.icon("mdi6.dice-5"), "隨機")
+        dice = QPushButton(qta.icon("mdi6.dice-5"), "")
         dice.setToolTip("設回 -1（隨機）")
+        dice.setFixedWidth(30)
         dice.clicked.connect(lambda: self.seed_edit.setText("-1"))
-        reuse = QPushButton(qta.icon("mdi6.history"), "沿用上一張")
+        reuse = QPushButton(qta.icon("mdi6.history"), "")
+        reuse.setToolTip("沿用上一張的種子")
+        reuse.setFixedWidth(30)
         reuse.clicked.connect(self._reuse_seed)
         row.addWidget(QLabel("種子"))
         row.addWidget(self.seed_edit, 1)
@@ -558,11 +837,15 @@ class GenerateTab(QWidget):
     def _size_selected(self, name):
         custom = name == "自訂"
         self.size_spin_widget.setVisible(custom)
-        if name in self._preset_sizes:
-            width, height = self._preset_sizes[name]
+        if name in ("2:3", "3:2", "1:1"):
+            width, height = self._ratio_size(name)
             self.width_spin.setValue(width)
             self.height_spin.setValue(height)
-        self.size_hint.setText("")
+            self.size_hint.setText(f"{width}×{height}")
+        elif custom:
+            self.size_hint.setText(f"{self.width_spin.value()}×{self.height_spin.value()}")
+        else:
+            self.size_hint.setText("")
         self._update_original_button()
         self._original_size_requested(name)
 
@@ -573,10 +856,7 @@ class GenerateTab(QWidget):
         pass
 
     def _current_size(self):
-        if self.size_spin_widget.isVisible():
-            return self.width_spin.value(), self.height_spin.value()
-        name = self._selected_size_name()
-        return self._preset_sizes.get(name, (512, 768))
+        return self.width_spin.value(), self.height_spin.value()
 
     def _selected_size_name(self):
         button = self.size_group.checkedButton()
@@ -701,6 +981,7 @@ class GenerateTab(QWidget):
         self._interrupted = False
         self.results = []
         self.thumbs.clear()
+        self.thumbs.setVisible(False)
         self._adult_by_path = {}
         self.preview.clear_image()
         self.message.emit(f"全模型批次：{len(jobs)} 個模型，seed {seed}")
@@ -731,6 +1012,7 @@ class GenerateTab(QWidget):
         self._interrupted = False
         self.results = []
         self.thumbs.clear()
+        self.thumbs.setVisible(False)
         self._adult_by_path = {}
         self.preview.clear_image()
         self._start_next()
@@ -771,6 +1053,8 @@ class GenerateTab(QWidget):
 
     def _run_ok(self, paths):
         self._last_seed = self._worker.current_seed() if self._worker else None
+        if paths:
+            self.thumbs.setVisible(True)
         for path in paths:
             self.results.append(path)
             self._adult_by_path[path] = getattr(self, "_current_adult", False)
@@ -834,6 +1118,7 @@ class GenerateTab(QWidget):
             adult = self._sidecar_adult(path)
             self._adult_by_path[path] = adult
         self.to_face_button.setVisible(not adult)
+        self._on_path_shown(path)
 
     @staticmethod
     def _sidecar_adult(path):
@@ -894,6 +1179,7 @@ class GenerateTab(QWidget):
         )
         self.results.append(path)
         self._adult_by_path[path] = adult
+        self.thumbs.setVisible(True)
         self.thumbs.add_image(path)
         self.preview.set_image(path)
         self.message.emit(f"已放大 {ratio:g} 倍：{Path(path).name}")
@@ -958,18 +1244,32 @@ class GenerateTab(QWidget):
         self._apply_custom_state(state)
         width = int(state.get("width", 512) or 512)
         height = int(state.get("height", 768) or 768)
+        size = str(state.get("size") or "")
+        legacy = {
+            "512×768": "2:3",
+            "832×1216": "2:3",
+            "768×512": "3:2",
+            "512×512": "1:1",
+            "768×768": "1:1",
+        }
+        name = legacy.get(size, size)
+        if name not in self._size_buttons:
+            if (width, height) in ((512, 768), (832, 1216)):
+                name = "2:3"
+            elif (width, height) in ((768, 512), (1216, 832)):
+                name = "3:2"
+            elif width == height:
+                name = "1:1"
+            else:
+                name = "自訂"
+        button = self._size_buttons.get(name) or self._size_buttons["自訂"]
+        button.setChecked(True)
+        self._restored_size = (width, height)
+        self._size_selected(name)
         self.width_spin.setValue(width)
         self.height_spin.setValue(height)
-        size = str(state.get("size") or "")
-        for button in self.size_group.buttons():
-            if button.text() == size:
-                button.setChecked(True)
-                self._size_selected(size)
-                break
-        else:
-            first = self.size_group.buttons()[0]
-            first.setChecked(True)
-            self._size_selected(first.text())
+        if name != "沿用原圖":
+            self.size_hint.setText(f"{width}×{height}")
         model = str(state.get("ckpt") or "")
         if model:
             self._pending_model = model

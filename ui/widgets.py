@@ -1,6 +1,7 @@
 import time
 from pathlib import Path
 
+import qtawesome as qta
 from PySide6.QtCore import QPointF, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QSizePolicy,
     QSlider,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -264,13 +266,14 @@ class MaskCanvas(QWidget):
 
 
 class ImagePreview(QLabel):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, placeholder="尚無結果"):
         super().__init__(parent)
         self._image = None
+        self._placeholder = placeholder
         self.setAlignment(Qt.AlignCenter)
         self.setMinimumSize(320, 240)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        self.setText("尚無結果")
+        self.setText(placeholder)
 
     def set_image(self, image):
         if isinstance(image, (str, Path)):
@@ -282,7 +285,7 @@ class ImagePreview(QLabel):
 
     def clear_image(self):
         self._image = None
-        self.setText("尚無結果")
+        self.setText(self._placeholder)
 
     def current_image(self):
         return self._image
@@ -677,3 +680,89 @@ class ProgressBar(QWidget):
         self.eta_label.setText(f"剩餘約 {int(round(remaining))} 秒")
         prefix = f"{self._node}　" if self._node else ""
         self.node_label.setText(f"{prefix}步數 {self._value}/{self._maximum}")
+
+
+class CollapsibleCard(QWidget):
+    toggled = Signal(bool)
+
+    def __init__(self, title, expanded=True, parent=None):
+        super().__init__(parent)
+        self._title = title
+        self._expanded = bool(expanded)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(6, 4, 6, 6)
+        layout.setSpacing(4)
+        self.header = QToolButton()
+        self.header.setCheckable(True)
+        self.header.setChecked(self._expanded)
+        self.header.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.header.setText(title)
+        self.header.setCursor(Qt.PointingHandCursor)
+        self.header.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        layout.addWidget(self.header)
+        self.content = QWidget()
+        self.content_layout = QVBoxLayout(self.content)
+        self.content_layout.setContentsMargins(0, 2, 0, 0)
+        self.content_layout.setSpacing(6)
+        layout.addWidget(self.content)
+        self.header.clicked.connect(self._on_clicked)
+        self._apply_state()
+        self.setStyleSheet(
+            "CollapsibleCard { background-color: rgba(128,128,128,0.10); border-radius: 8px; }"
+        )
+        self.setAttribute(Qt.WA_StyledBackground, True)
+
+    def _on_clicked(self, checked):
+        self._expanded = bool(checked)
+        self._apply_state()
+        self.toggled.emit(self._expanded)
+
+    def _apply_state(self):
+        self.content.setVisible(self._expanded)
+        icon = "mdi6.chevron-down" if self._expanded else "mdi6.chevron-right"
+        self.header.setIcon(qta.icon(icon))
+
+    def is_expanded(self):
+        return self._expanded
+
+    def set_expanded(self, expanded):
+        self._expanded = bool(expanded)
+        self.header.setChecked(self._expanded)
+        self._apply_state()
+
+
+class PreviewPane(QWidget):
+    open_folder = Signal()
+    zoom = Signal()
+    more = Signal()
+
+    def __init__(self, preview, parent=None):
+        super().__init__(parent)
+        self.preview = preview
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(preview)
+        self._buttons = []
+        for icon, tooltip, signal in (
+            ("mdi6.folder-open", "開啟資料夾", self.open_folder),
+            ("mdi6.magnify-plus-outline", "原尺寸檢視", self.zoom),
+            ("mdi6.dots-horizontal", "更多", self.more),
+        ):
+            button = QToolButton(self)
+            button.setIcon(qta.icon(icon))
+            button.setToolTip(tooltip)
+            button.setFixedSize(28, 28)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(signal)
+            self._buttons.append(button)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setStyleSheet("PreviewPane { background-color: #15181c; border-radius: 10px; }")
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        x = self.width() - 10
+        for button in self._buttons:
+            x -= button.width()
+            button.move(x, 10)
+            x -= 4
+            button.raise_()

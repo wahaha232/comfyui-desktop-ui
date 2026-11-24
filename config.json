@@ -9,5 +9,6 @@
   "adult_mode": false,
   "adult_models": ["erosmixSFWNSFW*", "bigASP*", "NSFW_*", "POV_*"],
   "auto_translate": false,
+  "sdxl_models": ["ponyDiffusion*", "bigASP*"],
   "img2img_default_prompt": "best quality, detailed, sharp focus, high resolution"
 }
