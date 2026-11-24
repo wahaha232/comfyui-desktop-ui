@@ -10,6 +10,18 @@
 - 最後更新：2026-11-24 12:45
 - 最後一次 commit：S7 收尾（見 git log）
 
+## 批次執行 v2（開始 2026-11-24 18:00）
+
+| 步驟 | 狀態 |
+|---|---|
+| S8 畫質修正 | ✅ 2026-11-24 18:45 |
+| S9-1 系統匣通知 | ⬜ |
+| S9-2 提示詞輔助 | ⬜ |
+| S9-3 XY 比較 | ⬜ |
+| S9-4 批次反推 | ⬜ |
+
+- 下一個：S9-1 系統匣通知
+
 ## 下一步（只寫 1～3 項，越具體越好）
 
 1. 實機看卡片標題是否夠輕（透明底＋粗體＋箭頭）、模型下拉去副檔名／中間省略／tooltip
@@ -54,6 +66,20 @@
 - S7-3（2026-11-24 12:40）：反推改左（輸入圖＋參數卡片）右（結果卡片＋複製／送到文生圖／送到圖生圖）＋主「反推」按鈕；歷史篩選改一列分段（全部/文生圖/圖生圖/換臉/其他，隱藏相容 `kind_combo` 供測試）、縮圖牆圓角與選取外框、右側「詳情」卡片（大圖＋參數＋動作）；設定改 5 張卡片（連線／路徑／外觀／翻譯／模型清單，模型清單唯讀顯示 adult/exclude patterns）；佇列改卡片列表（狀態、本程式/其他、提示詞、刪除；非本程式或執行中停用，Bot 任務不能刪）。
 - S7-3 驗收：s4 10/10、s5_1 16/16、s5_2 11/11（佇列卡片改讀 `panel.card_buttons`）、s2_theme、s2_main、s7_2 23/23 全 PASS。截圖：`docs\screenshots\S7\`（含以樣本圖重拍的歷史頁與佇列面板 `佇列.png`）。
 - S7 收尾（12:45）：`build_exe.ps1` 建置成功（`dist\ComfyUI_DesktopUI`）；offscreen 啟動 EXE 後程序存活、`%LOCALAPPDATA%\Temp` 的 `_MEI*` 維持 16（未新增解壓）；s21 中斷隔離 23/23 PASS。S7-1～S7-3 全部完成。
+
+
+## S8 畫質修正（2026-11-24 18:45）
+
+- 第 0 步診斷：輸出檔本身清楚（512×768、565～618 KB；euler/normal、25 步、反向空字串）；程式內大預覽在 175% 縮放時模糊（縮到邏輯像素再被 Qt 放大）→ 屬於「只有畫面模糊」。圖生圖橫圖（768×512）選 2:3 後被拉伸。
+- A 高 DPI：`ImagePreview`、縮圖列、歷史縮圖、拖放框縮圖都改為 size×DPR 并以 `setDevicePixelRatio` 顯示；不放大超過原檔 100%；歷史縮圖檔尺寸隨 DPR（快取檔名含 px）；`app.py` 設 `PassThrough`。原尺寸檢視以 1:1 裝置像素顯示。
+- B 反向：新增 `default_negative`；UI 收合顯示「反向：預設」，展開可改；「清空」才送空字串。側車檔 negative 為預設字串（未填時）。成人 suffix 規則未改。
+- C 預設：新安裝（config.local 沒有 tabs）用 dpmpp_2m＋karras；品質「快速」改 15 步、CFG 6。使用者既有存檔不動。
+- D 圖生圖：`img2img.json`、`inpaint.json` 的 ImageScale crop 改 `center`；選到與原圖不同比例時尺寸提示「（會裁切成 X）」；沿用原圖不變。
+- E 模型 profile：`config.json` 新增 `model_profiles`（*Hyper*／ponyDiffusion*／MeinaV11*），切換模型套用步數/CFG/取樣器與「已套用此模型建議設定」提示；品質三段以 profile 為標準；family 優先於 sdxl_models；clip_skip 由 `WorkflowRunner` 插入 CLIPSetLastLayer（-2），LoRA 鏈接在其後。
+- F 解析度：SD1.5 單邊 >1024、SDXL 單邊 <768 時狀態列警告，不阻擋。
+- 驗收：`s8_test.py` 18/18；s7_1 14/14、s7_2 23/23、s2_main/theme/state/e2e、s4 10/10、s5_1 16/16、s5_2 11/11、s5_3 14/14、s5_4 14/14、s5_5 12/12、s21 23/23 全 PASS（s7_2 品質快速期望改 15/6）。
+- 改前/改後（不 commit）：`output\_quality_check\before_t2i_majicmix.png` ↔ `after_t2i_majicmix.png`（反向＋取樣器後貓臉/耳朵/尾巴更完整）、`before_i2i_stretch.png` ↔ `after_i2i_crop.png`（裁切置中、不拉伸）、`before_preview_175.png` ↔ `after_preview_175.png`（預覽 1:1 裝置像素）。Hyper 6 步/CFG2 輸出 `after_t2i_hyper.png`；Meina clip_skip=2 輸出 `after_t2i_meina.png`。
+
 
 
 ## 2026-11-24 08:25 S6 審查修正（第 2～6 項）

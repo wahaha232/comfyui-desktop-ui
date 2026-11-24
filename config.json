@@ -9,6 +9,12 @@
   "adult_mode": false,
   "adult_models": ["erosmixSFWNSFW*", "bigASP*", "NSFW_*", "POV_*"],
   "auto_translate": false,
+  "default_negative": "lowres, bad anatomy, bad hands, worst quality, ugly, blurry, watermark, text",
   "sdxl_models": ["ponyDiffusion*", "bigASP*"],
+  "model_profiles": {
+    "*Hyper*": {"steps": 6, "cfg": 2.0, "sampler_name": "dpmpp_sde", "scheduler": "karras", "family": "sd15"},
+    "ponyDiffusion*": {"family": "sdxl", "clip_skip": 2},
+    "MeinaV11*": {"clip_skip": 2}
+  },
   "img2img_default_prompt": "best quality, detailed, sharp focus, high resolution"
 }

@@ -96,21 +96,23 @@ class WorkflowRunner:
             if key in vals and vals[key] is not None:
                 self._assign(graph, dotted, vals[key])
 
-        self._apply_loras(graph, vals.get("loras"))
+        self._apply_clip_and_loras(graph, vals.get("loras"), vals.get("clip_skip"))
 
         return graph
 
-    def _apply_loras(self, graph, loras):
-        if not loras:
-            return
+    def _apply_clip_and_loras(self, graph, loras, clip_skip=None):
         enabled = [
             lora
-            for lora in loras
+            for lora in (loras or [])
             if isinstance(lora, dict)
             and lora.get("enabled", True)
             and str(lora.get("name") or "").strip()
         ]
-        if not enabled:
+        try:
+            clip_skip = int(clip_skip) if clip_skip else 0
+        except (TypeError, ValueError):
+            clip_skip = 0
+        if not enabled and not clip_skip:
             return
         checkpoint_ids = [
             node_id
@@ -125,6 +127,18 @@ class WorkflowRunner:
         new_ids = set()
         model_link = [checkpoint_id, 0]
         clip_link = [checkpoint_id, 1]
+        if clip_skip:
+            node_id = str(next_id)
+            next_id += 1
+            graph[node_id] = {
+                "class_type": "CLIPSetLastLayer",
+                "inputs": {
+                    "clip": list(clip_link),
+                    "stop_at_clip_layer": -abs(clip_skip),
+                },
+            }
+            new_ids.add(node_id)
+            clip_link = [node_id, 0]
         for lora in enabled:
             node_id = str(next_id)
             next_id += 1

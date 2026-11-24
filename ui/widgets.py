@@ -7,6 +7,7 @@ from PySide6.QtGui import (
     QColor,
     QDragEnterEvent,
     QDropEvent,
+    QIcon,
     QImage,
     QPainter,
     QPen,
@@ -335,10 +336,23 @@ class ImagePreview(QLabel):
     def _rescale(self):
         if self._image is None:
             return
-        pix = QPixmap.fromImage(self._image)
-        self.setPixmap(
-            pix.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        dpr = self.devicePixelRatioF() or 1.0
+        logical = QSize(
+            max(1, int(round(self._image.width() / dpr))),
+            max(1, int(round(self._image.height() / dpr))),
         )
+        if self.width() >= logical.width() and self.height() >= logical.height():
+            pix = QPixmap.fromImage(self._image)
+        else:
+            target = QSize(
+                min(self._image.width(), max(1, int(self.width() * dpr))),
+                min(self._image.height(), max(1, int(self.height() * dpr))),
+            )
+            pix = QPixmap.fromImage(self._image).scaled(
+                target, Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+        pix.setDevicePixelRatio(dpr)
+        self.setPixmap(pix)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -366,18 +380,23 @@ class ThumbStrip(QListWidget):
         if path:
             self.selected_path.emit(path)
 
+    def _icon(self, path):
+        image = load_qimage(path)
+        if image is None:
+            return QIcon()
+        dpr = self.devicePixelRatioF() or 1.0
+        size = int(96 * dpr)
+        pix = QPixmap.fromImage(
+            image.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        )
+        pix.setDevicePixelRatio(dpr)
+        return QIcon(pix)
+
     def set_images(self, paths):
         self.blockSignals(True)
         self.clear()
         for path in paths:
-            image = load_qimage(path)
-            item = QListWidgetItem(Path(path).name)
-            if image is not None:
-                item.setIcon(
-                    QPixmap.fromImage(
-                        image.scaled(96, 96, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                    )
-                )
+            item = QListWidgetItem(self._icon(path), Path(path).name)
             item.setData(Qt.UserRole, str(path))
             item.setToolTip(str(path))
             self.addItem(item)
@@ -386,14 +405,7 @@ class ThumbStrip(QListWidget):
             self.setCurrentRow(0)
 
     def add_image(self, path):
-        image = load_qimage(path)
-        item = QListWidgetItem(Path(path).name)
-        if image is not None:
-            item.setIcon(
-                QPixmap.fromImage(
-                    image.scaled(96, 96, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                )
-            )
+        item = QListWidgetItem(self._icon(path), Path(path).name)
         item.setData(Qt.UserRole, str(path))
         item.setToolTip(str(path))
         self.blockSignals(True)
@@ -443,11 +455,16 @@ class ImageDropBox(QFrame):
 
     def _update_thumb(self):
         if self._image is not None:
-            self.thumb.setPixmap(
-                QPixmap.fromImage(self._image).scaled(
-                    self.thumb.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
-                )
+            dpr = self.devicePixelRatioF() or 1.0
+            target = QSize(
+                max(1, int(self.thumb.width() * dpr)),
+                max(1, int(self.thumb.height() * dpr)),
             )
+            pix = QPixmap.fromImage(self._image).scaled(
+                target, Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+            pix.setDevicePixelRatio(dpr)
+            self.thumb.setPixmap(pix)
             self.thumb.setText("")
         else:
             self.thumb.setPixmap(QPixmap())

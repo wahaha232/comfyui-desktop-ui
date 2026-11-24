@@ -172,10 +172,11 @@ def parse_embedded_prompt(path):
 class HistoryScanWorker(QThread):
     done = Signal(list)
 
-    def __init__(self, root, thumbs_dir, parent=None):
+    def __init__(self, root, thumbs_dir, parent=None, scale=1.0):
         super().__init__(parent)
         self.root = Path(root)
         self.thumbs_dir = Path(thumbs_dir)
+        self.scale = max(1.0, float(scale or 1.0))
 
     def run(self):
         items = []
@@ -216,7 +217,8 @@ class HistoryScanWorker(QThread):
 
     def _thumb(self, path, mtime):
         key = hashlib.md5(str(path).encode("utf-8")).hexdigest()[:12]
-        target = self.thumbs_dir / f"{key}_{int(mtime)}.png"
+        px = int(THUMB_SIZE * self.scale)
+        target = self.thumbs_dir / f"{key}_{int(mtime)}_{px}.png"
         if target.exists():
             return target
         reader = QImageReader(str(path))
@@ -224,7 +226,7 @@ class HistoryScanWorker(QThread):
         size = reader.size()
         if not size.isValid():
             return None
-        scale = THUMB_SIZE / max(1, max(size.width(), size.height()))
+        scale = px / max(1, max(size.width(), size.height()))
         reader.setScaledSize(
             QSize(
                 max(1, int(size.width() * scale)),
@@ -382,7 +384,7 @@ class HistoryTab(QWidget):
         if self._worker is not None:
             return
         root = self.output_dir()
-        worker = HistoryScanWorker(root, root / ".thumbs", self)
+        worker = HistoryScanWorker(root, root / ".thumbs", self, self.devicePixelRatioF())
         worker.done.connect(self._loaded)
         worker.finished.connect(worker.deleteLater)
         self._worker = worker
@@ -442,7 +444,9 @@ class HistoryTab(QWidget):
             icon = QIcon()
             thumb = item.get("thumb") or ""
             if thumb and Path(thumb).exists():
-                icon = QIcon(QPixmap(thumb))
+                pix = QPixmap(thumb)
+                pix.setDevicePixelRatio(self.devicePixelRatioF() or 1.0)
+                icon = QIcon(pix)
             entry = QStandardItem(icon, Path(item["path"]).name)
             entry.setData(item, Qt.UserRole)
             entry.setEditable(False)

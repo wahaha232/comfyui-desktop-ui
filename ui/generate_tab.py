@@ -44,7 +44,7 @@ from ui.widgets import (
 )
 from ui.workers import FunctionWorker, GenerateWorker
 
-QUALITY_PRESETS = {"快速": (12, 6), "標準": (25, 7), "精細": (40, 7)}
+QUALITY_PRESETS = {"快速": (15, 6), "標準": (25, 7), "精細": (40, 7)}
 DEFAULT_SDXL_MODELS = ["ponyDiffusion*", "bigASP*"]
 
 FALLBACK_OBJECT_INFO = {
@@ -123,14 +123,18 @@ class GenerateTab(QWidget):
         self.negative.setPlaceholderText("不想出現的內容")
         self.negative.setFixedHeight(54)
         self.negative.setVisible(False)
-        self.negative_toggle = QPushButton("反向：未設定 ▼")
+        self._negative_cleared = False
+        self.negative_toggle = QPushButton("反向：預設 ▼")
         self.negative_toggle.setCheckable(True)
         self.negative_toggle.setChecked(False)
         self.negative_toggle.clicked.connect(self._toggle_negative)
-        prompt_col.addWidget(self.positive, 1)
+        self.negative_clear = QPushButton("清空")
+        self.negative_clear.setToolTip("明確送出空的反向提示詞")
+        self.negative_clear.clicked.connect(self._clear_negative)
         negative_row = QHBoxLayout()
         negative_row.setContentsMargins(0, 0, 0, 0)
         negative_row.addWidget(self.negative_toggle)
+        negative_row.addWidget(self.negative_clear)
         negative_row.addStretch(1)
         prompt_col.addLayout(negative_row)
         prompt_col.addWidget(self.negative)
@@ -226,7 +230,7 @@ class GenerateTab(QWidget):
         self._extra_sliders.setSpacing(4)
         layout.addLayout(self._extra_sliders)
         self._build_extra_sliders()
-        layout.addLayout(self._model_row())
+        layout.addWidget(self._model_row())
         layout.addWidget(self._build_size_section())
         layout.addWidget(self._build_quality_section())
         layout.addLayout(self._seed_row())
@@ -367,15 +371,27 @@ class GenerateTab(QWidget):
         self.negative.setVisible(bool(checked))
         self._update_negative_label()
 
+    def _clear_negative(self):
+        self._negative_cleared = True
+        self.negative.setPlainText("")
+        self._update_negative_label()
+
     def _update_negative_label(self):
         text = self.negative.toPlainText().strip().replace("\n", " ")
+        if text:
+            self._negative_cleared = False
         summary = text[:40] + ("…" if len(text) > 40 else "")
-        prefix = f"反向：{summary}" if summary else "反向：未設定"
+        if summary:
+            prefix = f"反向：{summary}"
+        elif self._negative_cleared:
+            prefix = "反向：（已清空）"
+        else:
+            prefix = "反向：預設"
         arrow = "▲" if self.negative.isVisible() else "▼"
         self.negative_toggle.setText(f"{prefix} {arrow}")
 
     def _quality_selected(self, name):
-        steps, cfg = QUALITY_PRESETS[name]
+        steps, cfg = self._quality_presets()[name]
         self._quality_applying = True
         self.steps_slider.set_value(steps)
         self.cfg_slider.set_value(cfg)
@@ -390,7 +406,7 @@ class GenerateTab(QWidget):
             round(float(self.cfg_slider.value()), 1),
         )
         matched = None
-        for name, preset in QUALITY_PRESETS.items():
+        for name, preset in self._quality_presets().items():
             if (preset[0], float(preset[1])) == current:
                 matched = name
                 break
@@ -420,9 +436,60 @@ class GenerateTab(QWidget):
         except OSError:
             pass
 
+    def _profile(self):
+        name = self.model_combo.currentText().lower()
+        profiles = self.settings.get("model_profiles") or {}
+        if not name or not isinstance(profiles, dict):
+            return {}
+        for pattern, profile in profiles.items():
+            if fnmatch.fnmatch(name, str(pattern).lower()) and isinstance(profile, dict):
+                return profile
+        return {}
+
+    def _quality_presets(self):
+        profile = self._profile()
+        if profile and ("steps" in profile or "cfg" in profile):
+            steps = int(profile.get("steps", 25) or 25)
+            cfg = float(profile.get("cfg", 7) or 7)
+            quick_steps = max(1, int(round(steps * 0.66)))
+            quick_cfg = round(max(0.5, cfg * 0.85) * 10) / 10
+            fine_steps = min(60, max(steps + 1, int(round(steps * 1.6))))
+            return {"快速": (quick_steps, quick_cfg), "標準": (steps, cfg), "精細": (fine_steps, cfg)}
+        return QUALITY_PRESETS
+
+    def _enable_profiles(self):
+        self._profile_ready = True
+
+    def _apply_profile(self):
+        profile = self._profile()
+        if profile and ("steps" in profile or "cfg" in profile):
+            presets = self._quality_presets()
+            steps, cfg = presets["標準"]
+            self._quality_applying = True
+            self.steps_slider.set_value(steps)
+            self.cfg_slider.set_value(cfg)
+            if profile.get("sampler_name"):
+                name = str(profile["sampler_name"])
+                if self.sampler_combo.findText(name) < 0:
+                    self.sampler_combo.addItem(name)
+                self.sampler_combo.setCurrentText(name)
+            if profile.get("scheduler"):
+                name = str(profile["scheduler"])
+                if self.scheduler_combo.findText(name) < 0:
+                    self.scheduler_combo.addItem(name)
+                self.scheduler_combo.setCurrentText(name)
+            self._quality_applying = False
+            self._sync_quality()
+        self.model_hint.setText("已套用此模型建議設定" if profile else "")
+
     def _is_xl(self):
         name = self.model_combo.currentText().lower()
         if not name:
+            return False
+        family = str(self._profile().get("family") or "").lower()
+        if family == "sdxl":
+            return True
+        if family == "sd15":
             return False
         patterns = self.settings.get("sdxl_models") or DEFAULT_SDXL_MODELS
         if any(fnmatch.fnmatch(name, str(pattern).lower()) for pattern in patterns):
@@ -437,6 +504,8 @@ class GenerateTab(QWidget):
         return sizes.get(name, (512, 768))
 
     def _on_model_changed(self, _text=None):
+        if getattr(self, "_profile_ready", False):
+            self._apply_profile()
         name = self._selected_size_name()
         if name == "沿用原圖":
             self._size_selected(name)
@@ -496,7 +565,9 @@ class GenerateTab(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         label = QLabel()
-        label.setPixmap(QPixmap(str(path)))
+        pix = QPixmap(str(path))
+        pix.setDevicePixelRatio(self.devicePixelRatioF() or 1.0)
+        label.setPixmap(pix)
         label.setAlignment(Qt.AlignCenter)
         scroll.setWidget(label)
         layout.addWidget(scroll)
@@ -692,6 +763,10 @@ class GenerateTab(QWidget):
         self.message.emit(f"已套用預設組：{name}")
 
     def _model_row(self):
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
         row = QHBoxLayout()
         self.model_combo = ElidedComboBox()
         self.model_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -706,7 +781,12 @@ class GenerateTab(QWidget):
         row.addWidget(QLabel("模型"))
         row.addWidget(self.model_combo, 1)
         row.addWidget(self.refresh_button)
-        return row
+        layout.addLayout(row)
+        self.model_hint = QLabel("")
+        self.model_hint.setStyleSheet("color: gray; font-size: 11px;")
+        self.model_hint.setWordWrap(True)
+        layout.addWidget(self.model_hint)
+        return box
 
     def _build_extra_top(self):
         return QWidget()
@@ -813,6 +893,8 @@ class GenerateTab(QWidget):
             if index >= 0:
                 self.model_combo.setCurrentIndex(index)
         self._apply_pending_model()
+        self._profile_ready = False
+        QTimer.singleShot(0, self._enable_profiles)
         if not names:
             self.message.emit("模型清單是空的，請確認 ComfyUI 的 models\\checkpoints")
 
@@ -888,10 +970,17 @@ class GenerateTab(QWidget):
             except ValueError:
                 seed = -1
         width, height = self._current_size()
+        negative_text = self.negative.toPlainText().strip()
+        if negative_text:
+            negative = negative_text
+        elif self._negative_cleared:
+            negative = ""
+        else:
+            negative = str(self.settings.get("default_negative") or "")
         values = {
             "ckpt": self.model_combo.currentText(),
             "positive": self.positive.toPlainText(),
-            "negative": self.negative.toPlainText(),
+            "negative": negative,
             "sampler_name": self.sampler_combo.currentText(),
             "scheduler": self.scheduler_combo.currentText(),
             "steps": steps,
@@ -901,9 +990,18 @@ class GenerateTab(QWidget):
             "height": height,
         }
         values["loras"] = self._lora_values()
+        profile = self._profile()
+        if profile.get("clip_skip"):
+            values["clip_skip"] = int(profile["clip_skip"])
         self._collect_extra(values)
         values["loras"] = self._lora_values()
         return values
+
+    def _store_tab_state(self, values):
+        state = dict(values)
+        state["negative"] = self.negative.toPlainText()
+        state["negative_cleared"] = bool(self._negative_cleared)
+        self.settings.set_tab(self.tab_key, state)
 
     def _collect_extra(self, values):
         pass
@@ -980,7 +1078,7 @@ class GenerateTab(QWidget):
         if seed in (None, -1):
             seed = random.randint(0, 2**32 - 1)
         jobs = self._style_jobs(base, models, seed)
-        self.settings.set_tab(self.tab_key, base)
+        self._store_tab_state(base)
         try:
             self.settings.save()
         except OSError:
@@ -1016,7 +1114,17 @@ class GenerateTab(QWidget):
         if not values["positive"].strip():
             self.message.emit("請輸入正向提示詞")
             return
-        self.settings.set_tab(self.tab_key, values)
+        family = str(self._profile().get("family") or ("sdxl" if self._is_xl() else "sd15")).lower()
+        width, height = values["width"], values["height"]
+        if family == "sd15" and max(width, height) > 1024:
+            self.message.emit(
+                f"此模型建議解析度為 512～1024，目前 {width}×{height} 可能變形"
+            )
+        elif family == "sdxl" and min(width, height) < 768:
+            self.message.emit(
+                f"此模型建議解析度為 832×1216 等，目前 {width}×{height} 可能變形"
+            )
+        self._store_tab_state(values)
         try:
             self.settings.save()
         except OSError:
@@ -1240,8 +1348,8 @@ class GenerateTab(QWidget):
             "cfg": 7,
             "seed": -1,
             "count": 1,
-            "sampler_name": "euler",
-            "scheduler": "normal",
+            "sampler_name": "dpmpp_2m",
+            "scheduler": "karras",
             "width": 512,
             "height": 768,
             "size": self.default_preset,
@@ -1254,6 +1362,8 @@ class GenerateTab(QWidget):
                 self._add_lora_row(lora)
         self.positive.setPlainText(str(state.get("positive", "")))
         self.negative.setPlainText(str(state.get("negative", "")))
+        self._negative_cleared = bool(state.get("negative_cleared")) and not self.negative.toPlainText().strip()
+        self._update_negative_label()
         self.steps_slider.set_value(state.get("steps", 25))
         self.cfg_slider.set_value(state.get("cfg", 7))
         self.seed_edit.setText(str(state.get("seed", -1)))
@@ -1292,8 +1402,8 @@ class GenerateTab(QWidget):
             self._pending_model = model
 
     def _apply_custom_state(self, state):
-        sampler = str(state.get("sampler_name") or "euler")
-        scheduler = str(state.get("scheduler") or "normal")
+        sampler = str(state.get("sampler_name") or "dpmpp_2m")
+        scheduler = str(state.get("scheduler") or "karras")
         self.sampler_combo.addItem(sampler)
         self.scheduler_combo.addItem(scheduler)
 
@@ -1309,7 +1419,7 @@ class GenerateTab(QWidget):
         values = self._values()
         values["size"] = self._selected_size_name()
         values["count"] = self.count_spin.value()
-        self.settings.set_tab(self.tab_key, values)
+        self._store_tab_state(values)
         try:
             self.settings.save()
         except OSError:

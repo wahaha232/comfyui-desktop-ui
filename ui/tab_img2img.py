@@ -206,6 +206,18 @@ class Img2ImgTab(GenerateTab):
         if name == "沿用原圖":
             width, height = self._original_size()
             self.size_hint.setText(f"沿用原圖 {width}×{height}（換算為 8 的倍數）")
+        elif name in ("2:3", "3:2", "1:1"):
+            path = self.drop_box.path()
+            if path:
+                image = QImage(path)
+                if not image.isNull():
+                    width, height = self._current_size()
+                    source_ratio = image.width() / max(1, image.height())
+                    target_ratio = width / max(1, height)
+                    if abs(source_ratio - target_ratio) > 0.01:
+                        self.size_hint.setText(
+                            f"{width}×{height}（會裁切成 {name}）"
+                        )
 
     def _original_size(self):
         path = self.drop_box.path()
