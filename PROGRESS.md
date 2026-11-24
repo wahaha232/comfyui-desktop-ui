@@ -14,7 +14,7 @@
 
 1. S7-2 文生圖／圖生圖重新排版（提示詞列、基本/進階卡片、大預覽、結果縮圖、對照）
 2. S7-3 反推／歷史／設定／佇列套新風格
-3. 補跑 s5_1、s5_4、s5_5、s21 回歸與 build_exe.ps1 打包驗證
+3. 補跑 s21 回歸與 build_exe.ps1 打包驗證（S7 完成後）
 
 ## S7 UI 重新設計
 
@@ -27,7 +27,7 @@
 - 套件決定：PySide6-Fluent-Widgets 1.11.3 dry-run 不會改 PySide6 6.12.0，實際安裝後以 offscreen 實測，既有 plain QWidget 頁面（含不可修改的換臉頁）在 Fluent 深色主題下仍是淺色、元件破版；依提示詞改用備案：56px QToolButton 導覽＋QStackedWidget＋qt-material dark＋QtAwesome。Fluent 與其依賴（PySideSix-Frameless-Window 0.8.2、darkdetect、pywin32）已卸載，未留在 .venv。
 - S7-1：新增 `ui\shell.py`（NavRail 56px、HeaderBar、PageContainer）；`ui\main_window.py` 改為左側導覽＋分頁頁首（連線狀態／VRAM／成人模式／啟動按鈕）、佇列徽章、最小視窗 1024×700；保留 `win.tabs`（QStackedWidget）與 `conn_label`、`vram_label`、`adult_button`、`power_button` 別名，既有 Signal 行為不變。
 - S7-1 驗收：7 頁導覽切換正常、佇列徽章 5/0 正確、成人模式同步 7 個頁首且橘色樣式、深/淺色切換正常（30728/30716 字元）。
-- 回歸：s2_main PASS（測試預期字串改「ComfyUI 已連線」）、s2_theme PASS、s5_2 11/11、s5_3 14/14、s2_e2e PASS、s4 10/10 PASS；s2_e2e/s4/s5_1 的 `tabs` 查找已改成 `win._containers[...]`／`win._select_tab()`。s5_1、s5_4、s5_5、s21 尚未重跑。
+- 回歸：s2_main PASS（測試預期字串改「ComfyUI 已連線」）、s2_theme PASS、s5_2 11/11、s5_3 14/14、s2_e2e PASS、s4 10/10、s5_1 16/16、s5_4 14/14、s5_5 12/12 PASS；s2_e2e/s4/s5_1 的 `tabs` 查找已改成 `win._containers[...]`／`win._select_tab()`。s21 尚未重跑。
 - 截圖：`docs\screenshots\S7\`（文生圖、圖生圖、反推、換臉-圖片、換臉-影片、歷史、設定）；截圖用 `WA_DontShowOnScreen`（offscreen 平台中文會變方塊）。
 - 順手修正：`build_exe.ps1` 已存成 UTF-8 with BOM（內容不變）。
 
@@ -186,7 +186,7 @@
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
 
-- 2026-11-24 08:45 S7-1 完成：新增 `ui\shell.py`（56px NavRail＋每頁 HeaderBar＋PageContainer），main_window 改左側導覽＋QStackedWidget、佇列徽章、保留舊別名與 Signal；Fluent 1.11.3 實測深色主題下既有頁面破版，已卸載改備案；截圖 7 張；s2_main/s2_theme/s5_2/s5_3/s2_e2e/s4 全 PASS；build_exe.ps1 改 UTF-8 BOM
+- 2026-11-24 08:45 S7-1 完成：新增 `ui\shell.py`（56px NavRail＋每頁 HeaderBar＋PageContainer），main_window 改左側導覽＋QStackedWidget、佇列徽章、保留舊別名與 Signal；Fluent 1.11.3 實測深色主題下既有頁面破版，已卸載改備案；截圖 7 張；s2_main/s2_theme/s5_2/s5_3/s2_e2e/s4/s5_1/s5_4/s5_5 全 PASS；build_exe.ps1 改 UTF-8 BOM
 
 - 2026-11-24 08:25 S6 審查修正完成（第 2～6 項）：`build_exe.ps1` onedir＋G: 暫存、EXE 實測無新 `_MEI` 且讀 EXE 旁 config.local.json；`auto_translate` 預設 false＋設定頁說明＋40 字訊息＋失敗用原文；慢啟動回 `starting` 並自動更新已啟動；新增 `docs\WD14_手動下載.md`＋README 連結；`s6_test.py` 15/15 PASS
 
