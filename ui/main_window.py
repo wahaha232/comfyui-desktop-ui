@@ -8,9 +8,11 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QStackedWidget,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -65,6 +67,12 @@ class MainWindow(QMainWindow):
         self._comfy_start_pending = False
         self.stats_worker = None
         self._workers = []
+        self.tray = None
+        self._quitting = False
+        self._tray_notice_target = None
+        self._tray_notice_once = False
+        self._busy_counts = {}
+        self._last_errors = {}
 
         self.setWindowTitle("ComfyUI 桌面版")
         self.setWindowIcon(qta.icon("mdi6.palette"))
@@ -105,6 +113,7 @@ class MainWindow(QMainWindow):
 
         self._start_stats()
         self._update_power_button()
+        self._setup_tray()
 
     def _make_client(self):
         return ComfyClient(
@@ -283,16 +292,48 @@ class MainWindow(QMainWindow):
         self._on_message("已把標籤送到圖生圖")
 
     def _on_busy(self, busy):
+        tab = self.sender()
         if busy:
+            if tab is not None:
+                self._busy_counts[tab] = len(getattr(tab, "results", []))
             self.progress.start()
         else:
             self.progress.finish()
             self._refresh_queue()
+            if tab is not None:
+                before = self._busy_counts.pop(tab, None)
+                error = self._last_errors.pop(tab, "")
+                gained = len(getattr(tab, "results", [])) - (before or 0)
+                if before is not None and not getattr(tab, "_interrupted", False):
+                    key = self._page_keys.get(tab, "")
+                    title = {"txt2img": "文生圖", "img2img": "圖生圖"}.get(key, "生成")
+                    if gained > 0:
+                        self._notify(f"{title}完成", f"{gained} 張", key)
+                    elif error:
+                        self._notify(f"{title}失敗", error, key)
 
     def _on_message(self, text):
         self.statusBar().showMessage(str(text), 8000)
-        if any(hint in str(text) for hint in ERROR_HINTS):
-            QMessageBox.warning(self, "提示", str(text))
+        sender = self.sender()
+        text = str(text)
+        if sender is not None and sender in self._busy_counts:
+            self._last_errors[sender] = text.splitlines()[0] if text else "未知錯誤"
+        key = self._page_keys.get(sender, "") if sender is not None else ""
+        first = text.splitlines()[0] if text else ""
+        if sender is self.caption_tab and text == "反推完成":
+            self._notify("反推完成", "標籤已產生", "tagger")
+        elif sender is self.caption_tab and any(hint in text for hint in ERROR_HINTS):
+            self._notify("反推失敗", first, "tagger")
+        elif key in ("txt2img", "img2img") and text.startswith("已放大"):
+            self._notify("放大完成", first, key)
+        elif key in ("txt2img", "img2img") and text.startswith("放大失敗"):
+            self._notify("放大失敗", first, key)
+        if (
+            any(hint in text for hint in ERROR_HINTS)
+            and not self.isHidden()
+            and not self.isMinimized()
+        ):
+            QMessageBox.warning(self, "提示", text)
 
     def _adult_toggled(self, header=None):
         enabled = header.adult_button.isChecked() if header is not None else self.adult_button.isChecked()
@@ -416,6 +457,15 @@ class MainWindow(QMainWindow):
             text = "VRAM —"
         for header in self._headers:
             header.set_vram(text)
+        system = data.get("system") or {}
+        try:
+            total = float(system.get("ram_total") or 0) / 1024**3
+            free = float(system.get("ram_free") or 0) / 1024**3
+            ram_text = f"RAM {total - free:.1f} / {total:.0f} GB" if total else "RAM —"
+        except (TypeError, ValueError):
+            ram_text = "RAM —"
+        for header in self._headers:
+            header.set_ram(ram_text)
         self._update_power_button()
 
     def _set_connected(self, connected):
@@ -426,6 +476,88 @@ class MainWindow(QMainWindow):
     def _update_power_button(self):
         for header in getattr(self, "_headers", []):
             header.set_connected(self.connected)
+        if getattr(self, "tray_power_action", None) is not None:
+            self.tray_power_action.setText(
+                "關閉 ComfyUI" if self.connected else "啟動 ComfyUI"
+            )
+
+    def _setup_tray(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray = None
+            return
+        self.tray = QSystemTrayIcon(self.windowIcon(), self)
+        self.tray.setToolTip("ComfyUI 桌面版")
+        menu = QMenu(self)
+        self.tray_show_action = menu.addAction("顯示主視窗")
+        self.tray_show_action.triggered.connect(self._show_from_tray)
+        self.tray_power_action = menu.addAction("啟動 ComfyUI")
+        self.tray_power_action.triggered.connect(self._toggle_comfy)
+        menu.addSeparator()
+        self.tray_quit_action = menu.addAction("結束程式")
+        self.tray_quit_action.triggered.connect(self._quit_from_tray)
+        self.tray.setContextMenu(menu)
+        self.tray.activated.connect(self._tray_activated)
+        self.tray.messageClicked.connect(self._tray_message_clicked)
+        self.tray.show()
+
+    def _tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            self._show_from_tray()
+
+    def _show_from_tray(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        target = self._tray_notice_target
+        if not target:
+            return
+        self._tray_notice_target = None
+        container = self._containers.get(target)
+        if container is not None:
+            self.tabs.setCurrentWidget(container)
+            self.nav.set_current(target)
+        tab = self._pages.get(target)
+        if tab is not None and getattr(tab, "results", None):
+            tab.thumbs.setVisible(True)
+            if tab.thumbs.count():
+                tab.thumbs.setCurrentRow(tab.thumbs.count() - 1)
+
+    def _tray_message_clicked(self):
+        self._show_from_tray()
+
+    def _notify(self, title, text, target=None):
+        if not bool(self.settings.get("notify_on_done", True)):
+            return
+        if self.tray is None or not self.tray.isVisible():
+            return
+        foreground = self.isVisible() and self.isActiveWindow() and not self.isMinimized()
+        if foreground:
+            return
+        self._tray_notice_target = target
+        self.tray.showMessage(title, str(text), QSystemTrayIcon.Information, 8000)
+
+    def _quit_from_tray(self):
+        from PySide6.QtWidgets import QApplication
+
+        self._quitting = True
+        self.close()
+        if self.isVisible():
+            self._quitting = False
+            return
+        if self.tray is not None:
+            self.tray.hide()
+        QApplication.quit()
+
+    def _tray_hint_once(self):
+        if self._tray_notice_once or self.tray is None:
+            return
+        self._tray_notice_once = True
+        self.tray.showMessage(
+            "ComfyUI 桌面版",
+            "已縮到系統匣；右鍵圖示可結束程式。",
+            QSystemTrayIcon.Information,
+            3000,
+        )
 
     def _on_queue_count(self, count):
         self.progress.set_queue(count)
@@ -472,6 +604,16 @@ class MainWindow(QMainWindow):
                 pass
 
     def closeEvent(self, event):
+        if (
+            not self._quitting
+            and bool(self.settings.get("minimize_to_tray", False))
+            and self.tray is not None
+            and self.tray.isVisible()
+        ):
+            event.ignore()
+            self.hide()
+            self._tray_hint_once()
+            return
         active = [
             tab
             for tab in (
@@ -523,4 +665,6 @@ class MainWindow(QMainWindow):
         for worker in list(self._workers):
             if worker.isRunning():
                 worker.wait(2000)
+        if self.tray is not None:
+            self.tray.hide()
         super().closeEvent(event)

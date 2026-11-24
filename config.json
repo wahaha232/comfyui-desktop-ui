@@ -16,5 +16,7 @@
     "ponyDiffusion*": {"family": "sdxl", "clip_skip": 2},
     "MeinaV11*": {"clip_skip": 2}
   },
+  "minimize_to_tray": false,
+  "notify_on_done": true,
   "img2img_default_prompt": "best quality, detailed, sharp focus, high resolution"
 }

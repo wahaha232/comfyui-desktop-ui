@@ -120,6 +120,8 @@ class HeaderBar(QWidget):
         self.conn_label.setMinimumWidth(118)
         self.vram_label = QLabel("VRAM —")
         self.vram_label.setMinimumWidth(132)
+        self.ram_label = QLabel("RAM —")
+        self.ram_label.setMinimumWidth(126)
         self.adult_button = QPushButton("成人模式：關")
         self.adult_button.setCheckable(True)
         self.adult_button.setCursor(Qt.PointingHandCursor)
@@ -131,6 +133,7 @@ class HeaderBar(QWidget):
             self.dot,
             self.conn_label,
             self.vram_label,
+            self.ram_label,
             self.adult_button,
             self.power_button,
         ):
@@ -148,6 +151,9 @@ class HeaderBar(QWidget):
 
     def set_vram(self, text):
         self.vram_label.setText(text)
+
+    def set_ram(self, text):
+        self.ram_label.setText(text)
 
     def set_adult(self, enabled):
         enabled = bool(enabled)

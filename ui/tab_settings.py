@@ -72,6 +72,15 @@ class SettingsTab(QWidget):
         appearance.content_layout.addLayout(appearance_form)
         layout.addWidget(appearance)
 
+        tray_card = CollapsibleCard("視窗與通知", expanded=True)
+        self.minimize_check = QCheckBox("關閉視窗時縮到系統匣")
+        self.minimize_check.setChecked(bool(settings.get("minimize_to_tray", False)))
+        self.notify_check = QCheckBox("完成時顯示系統匣通知")
+        self.notify_check.setChecked(bool(settings.get("notify_on_done", True)))
+        tray_card.content_layout.addWidget(self.minimize_check)
+        tray_card.content_layout.addWidget(self.notify_check)
+        layout.addWidget(tray_card)
+
         translate = CollapsibleCard("翻譯", expanded=True)
         self.translate_check = QCheckBox("自動翻譯中文提示詞（需網路）")
         self.translate_check.setChecked(bool(settings.get("auto_translate", False)))
@@ -135,6 +144,8 @@ class SettingsTab(QWidget):
         self.settings.set("comfy_url", url)
         self.settings.set("output_dir", self.output_edit.text().strip())
         self.settings.set("auto_translate", self.translate_check.isChecked())
+        self.settings.set("minimize_to_tray", self.minimize_check.isChecked())
+        self.settings.set("notify_on_done", self.notify_check.isChecked())
         self.settings.save()
         if url != old_url:
             self.comfy_url_changed.emit(url)
