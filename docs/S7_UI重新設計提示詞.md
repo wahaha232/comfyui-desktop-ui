@@ -90,6 +90,24 @@ E. 圖生圖的原圖/結果對照：大預覽上方加分段按鈕「結果 / �
 - 用 QWidget.grab() 對每個頁面截圖（1280×820，深色主題），存到 docs\screenshots\S7\<頁面>.png 並 commit，
   讓公司端能直接在 GitHub 上看到新版面（截圖前先確認畫面上沒有成人內容的圖片或模型名稱；有的話換成一般圖、或先關成人模式）。
 
+【S7-1 審查補充（公司端 2026-11-24 看截圖與 ui\shell.py 後追加；在 S7-2 開頭先做）】
+1. 導覽列選取狀態不同步：歷史、設定的截圖中，亮起來的仍是「文生圖」圖示。
+   只有點導覽按鈕才會更新；程式內部直接切換頁面（tabs.setCurrentWidget、還原上次頁面、測試腳本）不會同步。
+   修正：在 main_window 把 tabs.currentChanged 接到 nav.set_current（用 _page_keys 反查 key），刪掉各處手動呼叫，避免兩套邏輯。
+2. 導覽圖示目前垂直置中（NavRail 最上方有 addStretch(1)），上方空一大段；依設計圖改成貼齊頂端，
+   最上方可放一個程式小圖示（mdi6.palette）當 logo。
+3. qt-material 會把按鈕文字轉成全大寫：「關閉 COMFYUI」「加入 LORA」「開啟 LOG 資料夾」。改成照原文顯示
+   （查 qt-material 的 extra / 字型 capitalization 設定，或在 app 層覆寫 QPushButton 字型 QFont.MixedCase），全程式適用。
+4. 頁首標題（文生圖、歷史、設定）是襯線字型，跟其他文字不一致。整個 App 統一字型：
+   QApplication.setFont 用 "Microsoft JhengHei UI"（找不到時退回 "Microsoft JhengHei"），標題只改字級和粗細。
+5. 按鈕太搶眼：現在幾乎每個按鈕都是亮綠色外框，畫面很雜。依設計圖「每頁只有一個主按鈕」：
+   - 主按鈕（生成、反推、開始）：實心強調色
+   - 其他按鈕：扁平（無外框、滑鼠移上才有淡底色），圖示＋文字
+   - 頁首的「成人模式」「啟動/關閉 ComfyUI」：小尺寸扁平按鈕；成人模式開啟時才變橘色實心
+6. 最下方進度列待機時看起來像一條灰色填滿的長條：待機時改成很淡的軌道（或只在生成中顯示），文字「待機」維持。
+
+截圖要求補充：S7-2、S7-3 完成時重新截全部頁面（覆蓋 docs\screenshots\S7\），截圖前**用 nav 按鈕切換頁面**，確認導覽列亮的是目前頁面。
+
 【順手修正（S6 審查留下的小問題）】
 - build_exe.ps1 改存成「UTF-8 with BOM」：Windows PowerShell 5.1 讀沒有 BOM 的檔案會把中文訊息顯示成亂碼（內容不用改）。
 - S7 完成後執行一次 build_exe.ps1，確認新版 UI 打包後的 EXE 也能正常啟動（新增套件要能被打包進去）。
