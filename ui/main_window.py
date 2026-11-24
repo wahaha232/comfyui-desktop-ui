@@ -53,6 +53,7 @@ class MainWindow(QMainWindow):
             port=self._url_port(self.client.url),
         )
         self.connected = False
+        self._comfy_start_pending = False
         self.stats_worker = None
         self._workers = []
 
@@ -272,8 +273,9 @@ class MainWindow(QMainWindow):
             self._on_message("ComfyUI 已啟動")
         elif status == "already_running":
             self._on_message("ComfyUI 已在執行")
-        elif status == "timeout":
-            self._on_message("ComfyUI 啟動逾時，請查看 logs\\comfyui.log")
+        elif status == "starting":
+            self._comfy_start_pending = True
+            self._on_message("ComfyUI 仍在啟動中，連線後會自動更新狀態")
         else:
             self._on_message("ComfyUI 啟動後立即結束，請查看 logs\\comfyui.log")
         self._restart_stats()
@@ -337,8 +339,12 @@ class MainWindow(QMainWindow):
         self._start_stats()
 
     def _on_stats(self, data):
+        was_connected = self.connected
         connected = bool(data)
         self._set_connected(connected)
+        if connected and not was_connected and self._comfy_start_pending:
+            self._comfy_start_pending = False
+            self._on_message("ComfyUI 已啟動")
         devices = data.get("devices") or []
         if devices:
             device = devices[0]

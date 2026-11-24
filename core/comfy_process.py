@@ -108,7 +108,9 @@ class ComfyProcess:
             if self._proc.poll() is not None:
                 return "exited"
             time.sleep(poll)
-        return "timeout"
+        if self._proc is not None and self._proc.poll() is None:
+            return "starting"
+        return "exited"
 
     def stop(self, timeout=15, poll=0.5):
         pids = self.find_pids()

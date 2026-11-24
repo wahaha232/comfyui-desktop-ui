@@ -6,15 +6,25 @@
 
 ## 目前狀態
 
-- 目前階段：批次完成（8/8：S2.1 ✅、S4 ✅、S3 ✅、S5-1 ✅、S5-2 ✅、S5-3 ✅、S5-4 ✅、S5-5 ✅，待使用者實機驗收）
-- 最後更新：2026-11-24 01:55
-- 最後一次 commit：程式碼整理與自訂節點（見 git log）
+- 目前階段：S6 審查修正完成（第 2～6 項；第 1 項已移除，未改換臉）
+- 最後更新：2026-11-24 08:25
+- 最後一次 commit：S6 審查修正（見 git log）
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 實機驗收新版 EXE（全模型批次、傳圖即生圖、中文自動翻譯）與 TG Bot 新功能
-2. 使用者實機驗收 docs/reports/批次執行報告_20261123.md 的 👀 清單（程式內影片播放、FaceFusion 內容檢查、Telegram Bot 實操作、外觀）
-3. 有問題再按報告的問題清單處理
+1. 使用者實機驗收 onedir EXE（執行 `build_exe.ps1` 產出 `dist\ComfyUI_DesktopUI\`）與翻譯預設關閉後的行為
+2. 實機模擬 ComfyUI 慢啟動（例如把 wait 設 5 秒），確認顯示「仍在啟動中」且連線後自動變「已啟動」
+3. 實機驗收舊清單（批次執行報告的 👀 項目）與 TG Bot 生圖
+
+## 2026-11-24 08:25 S6 審查修正（第 2～6 項）
+
+- 第 2、3 項 EXE 打包：新增 `build_exe.ps1`（PyInstaller 6.22.3 onedir 資料夾版，參數全在腳本、不依賴被忽略的 .spec）；TEMP/TMP/PIP_CACHE_DIR/HF_HOME/PYINSTALLER_CONFIG_DIR 都指到 G:。`.gitignore` 維持忽略 `build/`、`dist/`、`*.spec`。產出 `dist\ComfyUI_DesktopUI\ComfyUI_DesktopUI.exe`（資料夾約 158 MB）。
+- 驗證（第 2、3 項）：建置成功；offscreen 啟動 EXE 後 `%LOCALAPPDATA%\Temp` 的 `_MEI*` 數量維持 16（沒有新增解壓資料夾）；在 EXE 旁放 `config.local.json` 指向 `127.0.0.1:18188`，EXE 實際連上該埠，確認讀取 EXE 旁邊的 `config.local.json`（`logs`、`output` 同樣由 user_dir／G: 決定）。
+- 第 4 項 自動翻譯：`config.json` 的 `auto_translate` 改 `false`；設定分頁開關旁加「開啟後，含中文的提示詞會送到外部翻譯服務（MyMemory / Google）再生成」；成功時狀態列顯示「已翻譯：<前 40 字>」；翻譯失敗改用原文繼續生成，狀態列顯示「翻譯服務暫時無法使用，已改用原文生成。」（不中斷）。`ui\workers.py` 預設值同步改 false。
+- 第 5 項 啟動逾時：`ComfyProcess.start()` 等待到期時若程序仍存活回 `starting`（已結束回 `exited`）；UI 顯示「ComfyUI 仍在啟動中，連線後會自動更新狀態」，由 StatsWorker 偵測到連線後顯示「ComfyUI 已啟動」。
+- 第 6 項 WD14：新增 `docs\WD14_手動下載.md`（模型網址、`curl -C -` 續傳、放置資料夾、`selected_tags.csv`＋`<模型名>.csv` 的原因），README 加連結。
+- 自動驗收：`G:\ComfyUI\_temp\s6_test.py` 15/15 PASS（關閉翻譯不呼叫 translator、開啟後替換＋40 字訊息、失敗用原文、starting/exited、UI 狀態訊息、設定頁說明與預設關閉）。
+- 未修改 `ui\tab_faceswap_image.py`（第 1 項已移除）；Telegram Bot 與 ComfyUI 本體未變更。
 
 ## 2026-11-24 01:55 程式碼整理與自訂節點
 
@@ -76,6 +86,7 @@
 | S3 換臉（FaceFusion） | ✅ 完成 2026-11-23 | 圖片／影片換臉分頁＋facefusion_runner；15 項自動驗收全 PASS（多臉指定編號 1 只換第二張、影片 4 秒成品有 flac 音軌、取消後無殘留程序、adult 圖被拒絕、GPU 71～96%）；程式內播放與實際 Telegram 由使用者確認 |
 | S4 反推 | ✅ 完成 2026-11-23 | WD14 Tagger 分頁＋run_text；10 項自動驗收全 PASS（首次 5.3 秒、第二次 0.21 秒；門檻 0.9 標籤 36→3；排除標籤有效；送到文生圖生成後反推有 25 個共同標籤） |
 | S5 P1 功能 | ✅ 完成 2026-11-23（S5-1～S5-5 全部） | S5-1：歷史分頁（背景掃描、縮圖快取、分頁、篩選、還原、回收筒刪除、內嵌 prompt）；S5-2：佇列面板（2 秒更新、本程式任務才可刪）＋文生圖/圖生圖預設組（存 config.local.json presets） |
+| S6 審查修正 | ✅ 完成 2026-11-24 | 第 2～6 項；EXE onedir＋build_exe.ps1、翻譯預設關閉＋送出可見、慢啟動回 starting、WD14 手動下載文件；15 項自動驗收 PASS |
 
 狀態：⬜ 未開始、🟡 進行中、✅ 完成、⛔ 卡住
 
@@ -136,6 +147,11 @@
 - S2.1 關窗：`MainWindow.closeEvent` 若有 GenerateWorker 在跑，跳「目前有任務正在生成，關閉會中斷它。確定要關閉嗎？」；確定→`GenerateTab.interrupt_and_wait(10000)` 等 worker 結束再關
 - S2.1 太早中斷：`ComfyClient.interrupt()` 沒有 prompt_id 時設 `_pending_cancel`，`run()` 取得 prompt_id 後立刻 `_cancel_queued()`（查 /queue，pending→delete、running→interrupt，查不到 1 秒後也 delete）並以「已取消」結束；`GenerateWorker._do_interrupt` 只在 worker 還在跑時呼叫，做完重設 `_interrupting`
 - S2.1 驗收腳本：`G:\ComfyUI\_temp\s21_test.py`（23 項全 PASS）、`s21_regress.py`（中斷隔離：模擬 bot 任務照常出圖、我方取消 PASS）、`s21_envcheck.py`（讀執行中 ComfyUI 的 TEMP/TMP/HF_HOME）
+- S6 打包：`.venv` 已有 PyInstaller 6.22.3；`build_exe.ps1` 用 `--onedir --windowed`、`--add-data "workflows:workflows"`（PyInstaller 6 分隔符是 `:`）、spec 產生在專案根（被 `*.spec` 忽略）；`dist\ComfyUI_DesktopUI` 約 158 MB、EXE 5 MB
+- S6 打包實測（2026-11-24 08:11）：EXE offscreen 啟動正常；`%LOCALAPPDATA%\Temp` 的 `_MEI*` 維持 16 個（onedir 不解壓）；在 EXE 旁放無 BOM 的 `config.local.json`（comfy_url 指到 127.0.0.1:18188）後，EXE 的 StatsWorker 確實連上 18188
+- S6 ComfyUI 慢啟動：`ComfyProcess.start()` 到期時 `_proc.poll() is None` 回 `starting`，程序已結束回 `exited`；UI 收到 starting 顯示「仍在啟動中」，`_on_stats` 首次連線成功後顯示「ComfyUI 已啟動」且只顯示一次
+- S6 翻譯：`auto_translate` 預設 false（config.json 與 workers.py fallback）；成功訊息「已翻譯：<前 40 字>」；失敗訊息「翻譯服務暫時無法使用，已改用原文生成。」；翻譯失敗時 runner 仍用原文執行
+- S6 驗收腳本：`G:\ComfyUI\_temp\s6_test.py`（15 項全 PASS）
 
 ## 未解問題
 
@@ -145,13 +161,16 @@
 - [S1/S2 已解決] Telegram Bot 已實機生圖通過（D1/D2）
 - [S2 已處理] 預覽需要 `--preview-method latent2rgb`：S2 的啟動按鈕已帶此參數；實測用 bat 式啟動（無此參數）也能生成，只是預覽不保證。
 - [S2 已處理] `interrupt()` 會誤中斷別人任務：已改成先查 /queue（見上），並用兩個 client 實測。
-- [S2.1 待觀察] 用 `ComfyProcess.start(wait=180)` 重啟 ComfyUI 時回傳 `timeout`，但程序有起來、約 3 分多鐘後 `/system_stats` 才 200；目前判斷是這台機器啟動較慢（不是本次改動造成，重啟前後同一套指令），S4 若再遇到就量測啟動時間。
+- [S2.1 已解決] `ComfyProcess.start(wait=180)` 曾回傳 `timeout`（實際 3 分多鐘後才 200）；S6 起到期但程序仍存活改回 `starting`，UI 顯示仍在啟動中，StatsWorker 連上後自動更新為已啟動。
 - [S4 需注意] WD14 節點自己下載標籤模型時，aiohttp 兩次都在 300 秒逾時（`asyncio.TimeoutError`，約 0.5 MB/s，檔案被截斷），且缺少 `selected_tags.csv` 時會重下 onnx；本次改用 `curl -C -` 續傳補齊 326,197,340 bytes＋手動放 `selected_tags.csv` 後正常。之後換模型可能重現（新模型第一次要下載），必要時照同樣方式補檔。
 - [S3 待實機確認] FaceFusion 的內容檢查沒有實際觸發過（測試素材都是正常圖），目前只在 stdout 出現 nsfw／content check 字樣時回報「此內容被 FaceFusion 的內容檢查擋下」；沒有關閉或繞過任何檢查。實際被擋的訊息內容待使用者遇到時回報。
 - [S3 已注意] 每次換臉都要重新載入模型，畫面按下開始後約 20～45 秒才會看到第一行進度（圖片本身約 11 秒處理、影片 4 秒約 25 秒處理），不是卡住；若之後要更快可考慮常駐服務，屬 S5 之後再評估。
 - [S3 已注意] FaceFusion 結束代碼一律 0（含失敗），所以不能只看 exit code；`core\facefusion_runner.py` 已改成看輸出檔與關鍵字。
+- [S6 已注意] `config.local.json` 若存成「UTF-8 with BOM」，`core\settings._read_json` 的 `json.loads` 會失敗並靜默忽略（本次驗證時發現）；程式自己寫檔不含 BOM，未修改讀取邏輯。
 
 ## 工作紀錄（新的寫在最上面，每筆一行）
+
+- 2026-11-24 08:25 S6 審查修正完成（第 2～6 項）：`build_exe.ps1` onedir＋G: 暫存、EXE 實測無新 `_MEI` 且讀 EXE 旁 config.local.json；`auto_translate` 預設 false＋設定頁說明＋40 字訊息＋失敗用原文；慢啟動回 `starting` 並自動更新已啟動；新增 `docs\WD14_手動下載.md`＋README 連結；`s6_test.py` 15/15 PASS
 
 - 2026-11-23 21:00 批次 8/8 完成（S2.1、S4、S3、S5-1～S5-5），報告 docs/reports/批次執行報告_20261123.md；各步自動驗收合計 115 項全 PASS
 - 2026-11-23 20:53～20:59 S5-5 完成：新增 `workflows\upscale.json`＋map、結果列「放大」1.5/2/4、文生圖「生成後自動放大」；12 項自動驗收全 PASS（2 倍、自動、錯誤訊息、4 倍成功）

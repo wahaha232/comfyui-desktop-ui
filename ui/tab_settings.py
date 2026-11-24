@@ -54,8 +54,15 @@ class SettingsTab(QWidget):
         form.addRow("外觀主題", self.theme_combo)
 
         self.translate_check = QCheckBox("自動翻譯中文提示詞（需網路）")
-        self.translate_check.setChecked(bool(settings.get("auto_translate", True)))
-        form.addRow("翻譯", self.translate_check)
+        self.translate_check.setChecked(bool(settings.get("auto_translate", False)))
+        translate_hint = QLabel(
+            "開啟後，含中文的提示詞會送到外部翻譯服務（MyMemory / Google）再生成。"
+        )
+        translate_hint.setWordWrap(True)
+        translate_box = QVBoxLayout()
+        translate_box.addWidget(self.translate_check)
+        translate_box.addWidget(translate_hint)
+        form.addRow("翻譯", translate_box)
 
         layout.addLayout(form)
 

@@ -8,6 +8,6 @@
   "exclude_models": ["v2-1_768-ema-pruned.ckpt"],
   "adult_mode": false,
   "adult_models": ["erosmixSFWNSFW*", "bigASP*", "NSFW_*", "POV_*"],
-  "auto_translate": true,
+  "auto_translate": false,
   "img2img_default_prompt": "best quality, detailed, sharp focus, high resolution"
 }

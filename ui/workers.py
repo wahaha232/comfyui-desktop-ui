@@ -94,18 +94,18 @@ class GenerateWorker(QThread):
 
     def run(self):
         if self.translator is not None:
-            auto = True
+            auto = False
             if self.settings is not None:
-                auto = bool(self.settings.get("auto_translate", True))
+                auto = bool(self.settings.get("auto_translate", False))
             if auto:
                 original = str(self.values.get("positive") or "")
                 if self.translator.needed(original):
                     translated = self.translator.translate(original)
                     if translated:
                         self.values["positive"] = translated
-                        self.notice.emit(f"已自動翻譯提示詞：{translated[:300]}")
+                        self.notice.emit(f"已翻譯：{translated[:40]}")
                     else:
-                        self.notice.emit("提示詞翻譯失敗，改用原文。")
+                        self.notice.emit("翻譯服務暫時無法使用，已改用原文生成。")
         seed = self.values.get("seed", -1)
         try:
             seed = int(seed)

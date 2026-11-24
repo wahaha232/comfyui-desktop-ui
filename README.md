@@ -10,7 +10,8 @@
 ## 近期功能
 
 - 換臉雙引擎：ComfyUI `FaceSwapONNX`（`hyperswap_1a_256`，256px）與 FaceFusion（含內容檢查）；圖片支援來源/目標/原圖/結果清除、縮圖預覽、轉換進度條。
-- 其他：全模型批次、圖生圖預設提示詞、中文提示詞自動翻譯、`ComfyUI_DesktopUI.exe` 打包。
+- 其他：全模型批次、圖生圖預設提示詞、中文提示詞自動翻譯（預設關閉，需在設定分頁開啟）、`ComfyUI_DesktopUI.exe` 打包（`build_exe.ps1`，onedir 資料夾版，不解壓到 C:）。
+- 反推模型下載失敗時的手動補檔方式：`docs/WD14_手動下載.md`。
 - ComfyUI 自訂節點原始碼：`custom_nodes/comfyui_faceswap_onnx/`（模型需自行下載，見該目錄 README）。
 
 ## 家裡電腦第一次設定
@@ -55,5 +56,6 @@ git clone https://github.com/wahaha232/comfyui-desktop-ui G:\ComfyUI\desktop_ui
 | `docs/S4_提示詞.md` | S4：反推提示詞（WD14） |
 | `docs/S5_提示詞.md` | S5：歷史、佇列、Preset、LoRA、局部重繪、放大（5 個子任務） |
 | `docs/共用規則.md` | 時段、安裝位置、程式慣例（每階段都適用） |
+| `docs/WD14_手動下載.md` | WD14 標籤模型手動下載與續傳（節點自動下載逾時時使用） |
 | `docs/功能需求.md` | 完整功能清單與優先度 |
 | `docs/開源套用對照.md` | 各功能對應的開源資源 |
