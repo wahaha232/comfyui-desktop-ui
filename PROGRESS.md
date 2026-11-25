@@ -22,6 +22,7 @@
 
 - 下一個：S10-1
 - 2026-11-25 08:55 觸發：已過 08:50（尖峰前 10 分鐘）不開始新項目，未開工；等 12:00 離峰再執行。
+- 全部完成時（或 ⛔ 結束時）：用 `.venv\Scripts\python.exe tools\tg_notify.py "<訊息>"` 推播 Telegram 通知（token 讀 `G:\ComfyUI\telegram_bot\config.json`，chat_id 預設讀 `state.json` 最後互動者；`--check` 只驗證不發送）。
 
 ## 批次執行 v2（開始 2026-11-24 18:00）
 
