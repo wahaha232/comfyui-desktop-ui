@@ -59,6 +59,8 @@ git clone https://github.com/wahaha232/comfyui-desktop-ui G:\ComfyUI\desktop_ui
 | `docs/S8_畫質修正提示詞.md` | S8：畫質修正（高 DPI、反向提示詞、圖生圖裁切、模型專屬設定） |
 | `docs/S9_P2功能提示詞.md` | S9：系統匣通知、提示詞輔助、XY 比較、批次反推 |
 | `docs/批次執行提示詞_v2.md` | 批次 v2：S8 → S9 一次跑完（可排程） |
+| `docs/S10_穩定性修正提示詞.md` | S10：全模型批次過濾、ComfyClient 任務隔離、關閉流程、程序管理、小問題修正 |
+| `docs/批次執行提示詞_v3.md` | 批次 v3：S10-1 → S10-5 一次跑完（離峰排程） |
 | `docs/共用規則.md` | 時段、安裝位置、程式慣例（每階段都適用） |
 | `docs/WD14_手動下載.md` | WD14 標籤模型手動下載與續傳（節點自動下載逾時時使用） |
 | `docs/功能需求.md` | 完整功能清單與優先度 |
