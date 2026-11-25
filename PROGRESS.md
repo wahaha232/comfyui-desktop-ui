@@ -7,20 +7,20 @@
 ## 目前狀態
 
 - 目前階段：結案後追加 S10 穩定性修正（批次 v3，`docs/批次執行提示詞_v3.md`）；原結案報告 `docs/reports/結案報告_20261125.md`
-- 最後更新：2026-11-25
-- 最後一次 commit：docs: S10 穩定性修正提示詞與批次執行 v3
+- 最後更新：2026-11-26
+- 最後一次 commit：S10-1: 全模型批次套用模型過濾與模型設定
 
-## 批次執行 v3（尚未開始；排程 2026-11-25 12:00 開工）
+## 批次執行 v3（開始 2026-11-25 22:38）
 
 | 步驟 | 狀態 |
 |---|---|
-| S10-1 全模型批次過濾 | ⬜ |
-| S10-2 ComfyClient 任務隔離 | ⬜ |
+| S10-1 全模型批次過濾 | ✅ 2026-11-26 00:01 |
+| S10-2 ComfyClient 任務隔離 | 🟡 |
 | S10-3 背景工作與關閉流程 | ⬜ |
 | S10-4 ComfyProcess 程序管理 | ⬜ |
 | S10-5 已確認的小問題 | ⬜ |
 
-- 下一個：S10-1
+- 下一個：S10-2
 - 2026-11-25 08:55 觸發：已過 08:50（尖峰前 10 分鐘）不開始新項目，未開工；等 12:00 離峰再執行。
 - 全部完成時（或 ⛔ 結束時）：用 `.venv\Scripts\python.exe tools\tg_notify.py "<訊息>"` 推播 Telegram 通知（token 讀 `G:\ComfyUI\telegram_bot\config.json`，chat_id 預設讀 `state.json` 最後互動者；`--check` 只驗證不發送）。
 
@@ -38,7 +38,14 @@
 
 ## 下一步（只寫 1～3 項，越具體越好）
 
-1. 執行批次 v3：讀 `docs/批次執行提示詞_v3.md`，從 S10-1 開始（s2_offline_test 逾時已併入 S10-4）
+1. 執行批次 v3：S10-2 ComfyClient 多任務狀態隔離（接著 S10-3～S10-5）
+
+## S10-1 全模型批次過濾（2026-11-26 00:01）
+
+- `_all_checkpoints()` 改呼叫 `client.list_models("checkpoints", adult_mode)`（若 Fake client 無 `list_models` 則套用相同 `exclude_models`／`adult_models` 過濾），並在 `generate_styles()` 中以 `FunctionWorker` 背景執行緒取得，期間不阻塞 UI 主執行緒、支援中斷。
+- 抽出共用模型參數計算 `_sampling_for_model()` 與 `_apply_model_params()`，並讓 `_profile()`、`_is_xl()`、`_ratio_size()`、`_quality_presets()` 支援傳入指定模型名稱；全模型批次 `_style_jobs()` 與單張切換模型共用同一套 `sdxl_models`、`model_profiles`（步數、CFG、取樣器、排程器、`clip_skip`）與 `lora_fits` 判斷。記錄使用者非 profile 基準取樣參數 `_user_sampling`，避免切過 Hyper 模型後污染後續無 profile 模型的步數與取樣器。
+- 驗收：`G:\ComfyUI\_temp\s10_1_test.py` 11/11 PASS（成人模式開/關模型過濾、各模型 job 參數與單張選該模型完全一致、Fake 延遲 3 秒期間 UI 可持續回應操作）。
+- 回歸：s2_main、s2_theme、s2_state、s2_e2e、s4 10/10、s5_1 16/16、s5_2 11/11、s5_3 14/14、s5_4 14/14、s5_5 12/12、s21 23/23、s7_1 14/14、s7_2 23/23、s8 18/18、s9_1 10/10、s9_2 15/15、s9_3 11/11、s9_4 12/12 全 PASS。
 
 ## S7.1 外觀微調
 

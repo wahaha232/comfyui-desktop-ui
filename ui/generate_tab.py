@@ -140,6 +140,14 @@ class GenerateTab(QWidget):
         self._style_active = False
         self._style_total = 0
         self._style_done = 0
+        self._styles_loading = False
+        self._styles_list_worker = None
+        self._user_sampling = {
+            "steps": 25,
+            "cfg": 7.0,
+            "sampler_name": "dpmpp_2m",
+            "scheduler": "karras",
+        }
         self._build()
         self._restore_state()
         QTimer.singleShot(0, self.reload_models)
@@ -556,6 +564,8 @@ class GenerateTab(QWidget):
         layout.addLayout(sliders)
         self.steps_slider.valueChanged.connect(self._sync_quality)
         self.cfg_slider.valueChanged.connect(self._sync_quality)
+        self.sampler_combo.currentTextChanged.connect(self._remember_user_sampling)
+        self.scheduler_combo.currentTextChanged.connect(self._remember_user_sampling)
 
         self.loras_layout = QVBoxLayout()
         self.loras_layout.setSpacing(4)
@@ -703,9 +713,22 @@ class GenerateTab(QWidget):
         self._quality_applying = False
         self._sync_quality()
 
+    def _remember_user_sampling(self, *_):
+        if getattr(self, "_quality_applying", False):
+            return
+        profile = self._profile() if hasattr(self, "model_combo") else {}
+        if not (profile and ("steps" in profile or "cfg" in profile)):
+            self._user_sampling["steps"] = int(round(self.steps_slider.value()))
+            self._user_sampling["cfg"] = round(float(self.cfg_slider.value()), 1)
+        if not profile.get("sampler_name") and self.sampler_combo.currentText():
+            self._user_sampling["sampler_name"] = self.sampler_combo.currentText()
+        if not profile.get("scheduler") and self.scheduler_combo.currentText():
+            self._user_sampling["scheduler"] = self.scheduler_combo.currentText()
+
     def _sync_quality(self, *_):
         if getattr(self, "_quality_applying", False):
             return
+        self._remember_user_sampling()
         current = (
             int(round(self.steps_slider.value())),
             round(float(self.cfg_slider.value()), 1),
@@ -741,18 +764,21 @@ class GenerateTab(QWidget):
         except OSError:
             pass
 
-    def _profile(self):
-        name = self.model_combo.currentText().lower()
+    def _profile(self, model_name=None):
+        raw = self.model_combo.currentText() if model_name is None else str(model_name or "")
+        name = raw.lower()
+        base = name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
         profiles = self.settings.get("model_profiles") or {}
         if not name or not isinstance(profiles, dict):
             return {}
         for pattern, profile in profiles.items():
-            if fnmatch.fnmatch(name, str(pattern).lower()) and isinstance(profile, dict):
+            pat = str(pattern).lower()
+            if (fnmatch.fnmatch(name, pat) or fnmatch.fnmatch(base, pat)) and isinstance(profile, dict):
                 return profile
         return {}
 
-    def _quality_presets(self):
-        profile = self._profile()
+    def _quality_presets(self, model_name=None):
+        profile = self._profile(model_name)
         if profile and ("steps" in profile or "cfg" in profile):
             steps = int(profile.get("steps", 25) or 25)
             cfg = float(profile.get("cfg", 7) or 7)
@@ -762,51 +788,92 @@ class GenerateTab(QWidget):
             return {"快速": (quick_steps, quick_cfg), "標準": (steps, cfg), "精細": (fine_steps, cfg)}
         return QUALITY_PRESETS
 
+    def _sampling_for_model(self, model_name=None, base=None):
+        profile = self._profile(model_name)
+        fallback = self._user_sampling
+        source = base if isinstance(base, dict) else fallback
+        steps = int(source.get("steps", fallback["steps"]) or fallback["steps"])
+        cfg = float(source.get("cfg", fallback["cfg"]) or fallback["cfg"])
+        sampler = str(source.get("sampler_name") or fallback["sampler_name"])
+        scheduler = str(source.get("scheduler") or fallback["scheduler"])
+        if profile and ("steps" in profile or "cfg" in profile):
+            steps, cfg = self._quality_presets(model_name)["標準"]
+        if profile.get("sampler_name"):
+            sampler = str(profile["sampler_name"])
+        if profile.get("scheduler"):
+            scheduler = str(profile["scheduler"])
+        return steps, float(cfg), sampler, scheduler
+
     def _enable_profiles(self):
         self._profile_ready = True
 
     def _apply_profile(self):
         profile = self._profile()
-        if profile and ("steps" in profile or "cfg" in profile):
-            presets = self._quality_presets()
-            steps, cfg = presets["標準"]
-            self._quality_applying = True
-            self.steps_slider.set_value(steps)
-            self.cfg_slider.set_value(cfg)
-            if profile.get("sampler_name"):
-                name = str(profile["sampler_name"])
-                if self.sampler_combo.findText(name) < 0:
-                    self.sampler_combo.addItem(name)
-                self.sampler_combo.setCurrentText(name)
-            if profile.get("scheduler"):
-                name = str(profile["scheduler"])
-                if self.scheduler_combo.findText(name) < 0:
-                    self.scheduler_combo.addItem(name)
-                self.scheduler_combo.setCurrentText(name)
-            self._quality_applying = False
-            self._sync_quality()
+        steps, cfg, sampler, scheduler = self._sampling_for_model(base=self._user_sampling)
+        self._quality_applying = True
+        self.steps_slider.set_value(steps)
+        self.cfg_slider.set_value(cfg)
+        if sampler:
+            if self.sampler_combo.findText(sampler) < 0:
+                self.sampler_combo.addItem(sampler)
+            self.sampler_combo.setCurrentText(sampler)
+        if scheduler:
+            if self.scheduler_combo.findText(scheduler) < 0:
+                self.scheduler_combo.addItem(scheduler)
+            self.scheduler_combo.setCurrentText(scheduler)
+        self._quality_applying = False
+        self._sync_quality()
         self.model_hint.setText("已套用此模型建議設定" if profile else "")
 
-    def _is_xl(self):
-        name = self.model_combo.currentText().lower()
+    def _is_xl(self, model_name=None):
+        raw = self.model_combo.currentText() if model_name is None else str(model_name or "")
+        name = raw.lower()
         if not name:
             return False
-        family = str(self._profile().get("family") or "").lower()
+        base = name.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+        family = str(self._profile(raw).get("family") or "").lower()
         if family == "sdxl":
             return True
         if family == "sd15":
             return False
         patterns = self.settings.get("sdxl_models") or DEFAULT_SDXL_MODELS
-        if any(fnmatch.fnmatch(name, str(pattern).lower()) for pattern in patterns):
+        if any(
+            fnmatch.fnmatch(name, str(pattern).lower()) or fnmatch.fnmatch(base, str(pattern).lower())
+            for pattern in patterns
+        ):
             return True
         return "xl" in name or "pony" in name
 
-    def _ratio_size(self, name):
-        if self._is_xl():
+    def _ratio_size(self, name, model_name=None):
+        if self._is_xl(model_name):
             sizes = {"2:3": (832, 1216), "3:2": (1216, 832), "1:1": (1024, 1024)}
         else:
             sizes = {"2:3": (512, 768), "3:2": (768, 512), "1:1": (512, 512)}
         return sizes.get(name, (512, 768))
+
+    def _apply_model_params(self, base, ckpt, size_name=None):
+        values = dict(base)
+        values["ckpt"] = ckpt
+        is_xl = self._is_xl(ckpt)
+        ratio = size_name if size_name is not None else self._selected_size_name()
+        if ratio in ("2:3", "3:2", "1:1"):
+            values["width"], values["height"] = self._ratio_size(ratio, ckpt)
+        elif "width" not in values or "height" not in values:
+            values["width"], values["height"] = self._ratio_size("2:3", ckpt)
+        steps, cfg, sampler, scheduler = self._sampling_for_model(ckpt, base=self._user_sampling)
+        values["steps"] = int(steps)
+        values["cfg"] = float(cfg)
+        values["sampler_name"] = sampler
+        values["scheduler"] = scheduler
+        profile = self._profile(ckpt)
+        if profile.get("clip_skip"):
+            values["clip_skip"] = int(profile["clip_skip"])
+        else:
+            values.pop("clip_skip", None)
+        values["loras"] = [
+            lora for lora in (base.get("loras") or []) if lora_fits(lora, is_xl)
+        ]
+        return values
 
     def _on_model_changed(self, _text=None):
         if getattr(self, "_profile_ready", False):
@@ -1223,6 +1290,7 @@ class GenerateTab(QWidget):
         worker.start()
 
     def _object_info_loaded(self, data):
+        self._quality_applying = True
         for key, combo, fallback in (
             ("sampler_name", self.sampler_combo, "euler"),
             ("scheduler", self.scheduler_combo, "normal"),
@@ -1232,6 +1300,8 @@ class GenerateTab(QWidget):
             combo.addItems(list(data.get(key) or FALLBACK_OBJECT_INFO[key]))
             index = combo.findText(current)
             combo.setCurrentIndex(index if index >= 0 else 0)
+        self._quality_applying = False
+        self._remember_user_sampling()
 
     def _size_selected(self, name):
         custom = name == "自訂"
@@ -1318,65 +1388,92 @@ class GenerateTab(QWidget):
         return {}
 
     def has_active_task(self):
-        return self._worker is not None
+        return self._worker is not None or bool(getattr(self, "_styles_loading", False))
 
     def interrupt_and_wait(self, timeout_ms=10000):
         worker = self._worker
-        if worker is None:
+        if worker is None and not getattr(self, "_styles_loading", False):
             return True
         self.interrupt()
-        return worker.wait(int(timeout_ms))
+        if worker is not None:
+            return worker.wait(int(timeout_ms))
+        return True
 
     def _all_checkpoints(self):
-        names = self.client_getter()._get("/models/checkpoints")
+        client = self.client_getter()
+        adult = bool(self.adult_getter())
+        if hasattr(client, "list_models"):
+            return client.list_models("checkpoints", adult)
+        names = client._get("/models/checkpoints")
+        exclude = {str(n).lower() for n in (self.settings.get("exclude_models") or [])}
+        adult_patterns = []
+        if not adult:
+            adult_patterns = [str(p).lower() for p in (self.settings.get("adult_models") or [])]
         seen = set()
         result = []
         for name in names or []:
-            base = str(name).rsplit("/", 1)[-1]
+            base = str(name).rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
             key = base.lower()
-            if key in seen:
+            if key in seen or key in exclude:
+                continue
+            if any(fnmatch.fnmatch(key, pattern) for pattern in adult_patterns):
                 continue
             seen.add(key)
             result.append(name)
         return result
 
-    @staticmethod
-    def _style_jobs(base, models, seed):
+    def _style_jobs(self, base, models, seed):
+        ratio = self._selected_size_name()
+        if ratio not in ("2:3", "3:2", "1:1", "自訂", "沿用原圖"):
+            ratio = "2:3"
         jobs = []
         for ckpt in models:
-            is_xl = ("xl" in ckpt.lower()) or ("pony" in ckpt.lower())
-            values = dict(base)
-            values["ckpt"] = ckpt
+            values = self._apply_model_params(base, ckpt, size_name=ratio)
             values["seed"] = seed
-            if is_xl:
-                values["width"], values["height"] = 832, 1216
-            else:
-                values["width"], values["height"] = 512, 768
-            values["loras"] = [
-                lora for lora in (base.get("loras") or []) if lora_fits(lora, is_xl)
-            ]
             jobs.append(values)
         return jobs
 
     def generate_styles(self):
         if not self.supports_styles:
             return
-        if self._worker is not None:
+        if self._worker is not None or getattr(self, "_styles_loading", False):
             self.message.emit("正在生成中，請先等待或中斷")
             return
         base = self._values()
+        self._prompt_sent = self.positive.toPlainText().strip()
         if base["width"] % 8 or base["height"] % 8:
             self.message.emit("寬高必須是 8 的倍數")
             return
         if not base["positive"].strip():
             self.message.emit("請提供提示詞")
             return
-        try:
-            models = self._all_checkpoints()
-        except Exception as exc:
-            self.message.emit(f"讀取模型失敗：{exc}")
+        self._styles_loading = True
+        self._interrupted = False
+        self._set_busy(True)
+        worker = FunctionWorker(self._all_checkpoints, self)
+        self._styles_list_worker = worker
+        worker.result.connect(lambda models, b=base: self._on_styles_models_loaded(b, models))
+        worker.error.connect(self._on_styles_models_failed)
+        worker.finished.connect(self._on_styles_list_worker_finished)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _on_styles_list_worker_finished(self):
+        self._styles_list_worker = None
+
+    def _on_styles_models_failed(self, text):
+        self._styles_loading = False
+        self._set_busy(False)
+        self.message.emit(f"讀取模型失敗：{text}")
+
+    def _on_styles_models_loaded(self, base, models):
+        self._styles_loading = False
+        if self._interrupted:
+            self._set_busy(False)
             return
+        models = list(models or [])
         if not models:
+            self._set_busy(False)
             self.message.emit("ComfyUI 沒有可用的 checkpoint")
             return
         seed = base["seed"]
@@ -1533,13 +1630,17 @@ class GenerateTab(QWidget):
         self.busy_changed.emit(busy)
 
     def interrupt(self):
-        if self._worker is None:
+        if self._worker is None and not getattr(self, "_styles_loading", False):
             return
         self._interrupted = True
         self._remaining = 0
         self._style_queue = []
         self.message.emit("正在中斷…")
-        self._worker.request_interrupt()
+        if self._worker is not None:
+            self._worker.request_interrupt()
+        elif getattr(self, "_styles_loading", False):
+            self._styles_loading = False
+            self._set_busy(False)
 
     def _show_path(self, path):
         self.preview.set_image(path)
