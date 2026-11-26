@@ -2,7 +2,7 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Signal, QThread, Qt
+from PySide6.QtCore import Signal, QThread, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -299,6 +300,36 @@ class BatchTaggerDialog(QDialog):
         self.progress_label.setText(f"成功 {success}、略過 {skip}、失敗 {fail}")
         self.worker = None
 
+    def is_running(self):
+        return self.worker is not None and self.worker.isRunning()
+
+    def closeEvent(self, event):
+        if self.is_running():
+            answer = QMessageBox.question(
+                self,
+                "關閉批次反推",
+                "批次反推仍在執行，關閉會中斷它。確定要關閉嗎？",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+            self.worker.stop()
+            event.ignore()
+            QTimer.singleShot(200, self._poll_close)
+            return
+        super().closeEvent(event)
+
+    def reject(self):
+        self.close()
+
+    def _poll_close(self):
+        if self.is_running():
+            QTimer.singleShot(200, self._poll_close)
+            return
+        self.close()
+
     def _copy_failures(self):
         if not self.failures:
             self.log.setPlainText("沒有失敗項目")
@@ -465,6 +496,34 @@ class TaggerTab(QWidget):
         self._worker = worker
         self._set_busy(True)
         worker.start()
+
+    def has_active_task(self):
+        dialog = getattr(self, "_batch_dialog", None)
+        return self._worker is not None or bool(dialog is not None and dialog.is_running())
+
+    def running_jobs(self):
+        jobs = []
+        if self._worker is not None:
+            jobs.append({"label": "反推", "cancel": self.interrupt, "worker": self._worker})
+        dialog = getattr(self, "_batch_dialog", None)
+        if dialog is not None and dialog.is_running():
+            jobs.append({"label": "批次反推", "cancel": dialog.stop, "worker": dialog.worker})
+        return jobs
+
+    def interrupt_and_wait(self, timeout_ms=10000):
+        if not self.has_active_task():
+            return True
+        worker = self._worker
+        dialog = getattr(self, "_batch_dialog", None)
+        dialog_worker = dialog.worker if dialog is not None and dialog.is_running() else None
+        self.interrupt()
+        ok = True
+        if worker is not None:
+            ok = worker.wait(int(timeout_ms))
+        if dialog_worker is not None:
+            dialog.stop()
+            ok = dialog_worker.wait(int(timeout_ms)) and ok
+        return ok
 
     def interrupt(self):
         if self._worker is not None:

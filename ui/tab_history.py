@@ -1,4 +1,4 @@
-import ctypes
+﻿import ctypes
 import hashlib
 import json
 import os
@@ -31,6 +31,7 @@ KIND_NAMES = {
     "inpaint": "圖生圖",
     "upscale": "放大",
     "faceswap_image": "換臉",
+    "faceswap_comfy": "換臉",
     "faceswap_video": "換臉",
 }
 KIND_FILTERS = [("全部", None), ("文生圖", "txt2img"), ("圖生圖", "img2img"), ("換臉", "faceswap"), ("其他", "other")]
@@ -293,7 +294,10 @@ class HistoryTab(QWidget):
         filters.addWidget(QLabel("到"))
         self.to_date = QDateEdit(QDate.currentDate())
         self.to_date.setCalendarPopup(True)
+        self._to_date_touched = False
+        self._setting_to_date = False
         self.to_date.dateChanged.connect(self._apply_filters)
+        self.to_date.dateChanged.connect(self._on_to_date_changed)
         filters.addWidget(self.to_date)
         filters.addWidget(QLabel("成人"))
         self.adult_combo = QComboBox()
@@ -381,6 +385,7 @@ class HistoryTab(QWidget):
         return Path(self.settings.values.get("output_dir") or "")
 
     def refresh(self):
+        self._sync_end_date()
         if self._worker is not None:
             return
         root = self.output_dir()
@@ -390,6 +395,20 @@ class HistoryTab(QWidget):
         self._worker = worker
         worker.start()
 
+    def has_active_task(self):
+        return self._worker is not None and self._worker.isRunning()
+
+    def running_jobs(self):
+        if not self.has_active_task():
+            return []
+        return [{"label": "歷史掃描", "cancel": None, "worker": self._worker}]
+
+    def interrupt_and_wait(self, timeout_ms=10000):
+        worker = self._worker
+        if worker is None:
+            return True
+        return worker.wait(int(timeout_ms))
+
     def showEvent(self, event):
         super().showEvent(event)
         self.refresh()
@@ -398,6 +417,21 @@ class HistoryTab(QWidget):
         self._worker = None
         self._items = items
         self._apply_filters()
+
+    def _on_to_date_changed(self, _date):
+        if not self._setting_to_date:
+            self._to_date_touched = True
+
+    def _sync_end_date(self):
+        if self._to_date_touched:
+            return
+        today = QDate.currentDate()
+        if self.to_date.date() != today:
+            self._setting_to_date = True
+            try:
+                self.to_date.setDate(today)
+            finally:
+                self._setting_to_date = False
 
     def _sync_kind_buttons(self, index):
         name = KIND_FILTERS[index][0] if 0 <= index < len(KIND_FILTERS) else "全部"
@@ -610,3 +644,5 @@ class HistoryTab(QWidget):
             if entry and entry.data(Qt.UserRole)["path"] == path:
                 self.list_view.setCurrentIndex(entry.index())
                 return
+
+

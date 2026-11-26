@@ -1,4 +1,4 @@
-import json
+﻿import json
 import time
 from pathlib import Path
 
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QImage
 
 from core.workflow_runner import WorkflowRunner
@@ -250,14 +251,26 @@ class Img2ImgTab(GenerateTab):
         values["input_image"] = self.drop_box.path()
         values["denoise"] = float(self.denoise_slider.value())
         if self.inpaint_check.isChecked():
-            mask_path = self.mask_canvas.export_mask(self._mask_path())
+            mask_file = self._mask_path()
+            size = self.mask_canvas.image_size()
+            target = size
+            if not size.isEmpty():
+                width = max(8, int(size.width()) // 8 * 8)
+                height = max(8, int(size.height()) // 8 * 8)
+                target = QSize(width, height)
+                values["width"] = width
+                values["height"] = height
+                if target != size:
+                    scaled = QImage(values["input_image"])
+                    if not scaled.isNull():
+                        scaled_file = Path(mask_file).with_name(f"{Path(mask_file).stem}_input.png")
+                        scaled_file.parent.mkdir(parents=True, exist_ok=True)
+                        if scaled.scaled(target, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).save(str(scaled_file), "PNG"):
+                            values["input_image"] = str(scaled_file)
+            mask_path = self.mask_canvas.export_mask(mask_file, size=target)
             if mask_path:
                 values["mask_image"] = mask_path
                 values["denoise"] = 1.0
-                size = self.mask_canvas.image_size()
-                if not size.isEmpty():
-                    values["width"] = size.width()
-                    values["height"] = size.height()
 
     def _input_sidecar_adult(self):
         path = self.drop_box.path()
@@ -297,3 +310,4 @@ class Img2ImgTab(GenerateTab):
 
     def save_state(self):
         super().save_state()
+

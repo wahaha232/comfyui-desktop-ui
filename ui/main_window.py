@@ -1,8 +1,9 @@
-import sys
+﻿import sys
+import time
 from pathlib import Path
 
 import qtawesome as qta
-from PySide6.QtCore import QByteArray, QSize, Qt
+from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QDockWidget,
     QHBoxLayout,
@@ -36,6 +37,15 @@ from ui.workers import FunctionWorker, StatsWorker
 BASE_DIR = resource_dir()
 USER_DIR = user_dir()
 
+ERROR_PREFIXES = (
+    "失敗",
+    "錯誤",
+    "無法",
+    "ComfyUI 沒有回應",
+    "ComfyUI 工作流錯誤",
+    "ComfyUI 執行錯誤",
+    "ComfyUI 工作流驗證錯誤",
+)
 ERROR_HINTS = ("沒有回應", "錯誤", "失敗", "不存在", "逾時", "不能", "必須", "FaceFusion", "內容檢查", "偵測不到", "節點")
 
 NAV_PAGES = [
@@ -65,6 +75,7 @@ class MainWindow(QMainWindow):
         )
         self.connected = False
         self._comfy_start_pending = False
+        self._comfy_busy = False
         self.stats_worker = None
         self._workers = []
         self.tray = None
@@ -73,6 +84,10 @@ class MainWindow(QMainWindow):
         self._tray_notice_once = False
         self._busy_counts = {}
         self._last_errors = {}
+        self._closing = False
+        self._close_requested = False
+        self._shutdown_deadline = 0.0
+        self._last_output_dir = str(self.settings.get("output_dir") or "")
 
         self.setWindowTitle("ComfyUI 桌面版")
         self.setWindowIcon(qta.icon("mdi6.palette"))
@@ -220,6 +235,8 @@ class MainWindow(QMainWindow):
         self.caption_tab.send_to_img2img.connect(self._caption_to_img2img)
         self.settings_tab.theme_changed.connect(self._apply_theme)
         self.settings_tab.comfy_url_changed.connect(self._url_changed)
+        self.settings_tab.message.connect(self._on_message)
+        self.settings_tab.saved.connect(self._settings_saved)
         self.settings_tab.favorite_tags_changed.connect(self.txt2img_tab._refresh_tags)
         self.settings_tab.favorite_tags_changed.connect(self.img2img_tab._refresh_tags)
 
@@ -315,24 +332,31 @@ class MainWindow(QMainWindow):
             if not self._busy_counts:
                 self.progress.finish()
 
+    def _is_error_message(self, sender, text):
+        first = str(text).splitlines()[0] if text else ""
+        if sender in (self.face_image_tab, self.face_video_tab):
+            return any(hint in first for hint in ERROR_HINTS)
+        return first.startswith(ERROR_PREFIXES) or first.endswith("失敗") or "失敗：" in first
+
     def _on_message(self, text):
         self.statusBar().showMessage(str(text), 8000)
         sender = self.sender()
         text = str(text)
-        if sender is not None and sender in self._busy_counts:
+        is_error = self._is_error_message(sender, text)
+        if sender is not None and sender in self._busy_counts and is_error:
             self._last_errors[sender] = text.splitlines()[0] if text else "未知錯誤"
         key = self._page_keys.get(sender, "") if sender is not None else ""
         first = text.splitlines()[0] if text else ""
         if sender is self.caption_tab and text == "反推完成":
             self._notify("反推完成", "標籤已產生", "tagger")
-        elif sender is self.caption_tab and any(hint in text for hint in ERROR_HINTS):
+        elif sender is self.caption_tab and is_error:
             self._notify("反推失敗", first, "tagger")
         elif key in ("txt2img", "img2img") and text.startswith("已放大"):
             self._notify("放大完成", first, key)
         elif key in ("txt2img", "img2img") and text.startswith("放大失敗"):
             self._notify("放大失敗", first, key)
         if (
-            any(hint in text for hint in ERROR_HINTS)
+            is_error
             and not self.isHidden()
             and not self.isMinimized()
         ):
@@ -365,14 +389,22 @@ class MainWindow(QMainWindow):
             self._start_comfy()
 
     def _start_comfy(self):
+        if self._comfy_busy:
+            return
+        self._set_comfy_busy(True)
         self.statusBar().showMessage("正在啟動 ComfyUI…")
         worker = FunctionWorker(self.process.start, self)
         worker.result.connect(self._start_done)
-        worker.error.connect(lambda text: self._on_message(f"啟動失敗：{text}"))
-        self._track(worker)
+        worker.error.connect(lambda text: self._start_failed(text))
+        self._track(worker, "啟動 ComfyUI")
         worker.start()
 
+    def _start_failed(self, text):
+        self._set_comfy_busy(False)
+        self._on_message(f"啟動失敗：{text}")
+
     def _start_done(self, status):
+        self._set_comfy_busy(False)
         if status == "started":
             self._on_message("ComfyUI 已啟動")
         elif status == "already_running":
@@ -394,7 +426,7 @@ class MainWindow(QMainWindow):
         worker = FunctionWorker(queue_task, self)
         worker.result.connect(self._confirm_stop)
         worker.error.connect(lambda _text: self._confirm_stop({}))
-        self._track(worker)
+        self._track(worker, "查詢 ComfyUI 佇列")
         worker.start()
 
     def _confirm_stop(self, queue):
@@ -411,14 +443,27 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.Yes:
             return
+        self._set_comfy_busy(True)
         self.statusBar().showMessage("正在關閉 ComfyUI…")
         worker = FunctionWorker(self.process.stop, self)
-        worker.result.connect(lambda pids: self._on_message(f"已關閉 ComfyUI（{len(pids)} 個程序）"))
-        worker.error.connect(lambda text: self._on_message(f"關閉失敗：{text}"))
-        self._track(worker)
+        worker.result.connect(self._stop_done)
+        worker.error.connect(self._stop_failed)
+        self._track(worker, "關閉 ComfyUI")
         worker.start()
 
-    def _track(self, worker):
+    def _stop_done(self, pids):
+        self._set_comfy_busy(False)
+        self._set_connected(False)
+        self._on_message(f"已關閉 ComfyUI（{len(pids)} 個程序）")
+        self._restart_stats()
+
+    def _stop_failed(self, text):
+        self._set_comfy_busy(False)
+        self._on_message(f"關閉失敗：{text}")
+
+    def _track(self, worker, label="背景工作", cancellable=False):
+        worker.job_label = label
+        worker.job_cancellable = cancellable
         self._workers.append(worker)
         worker.finished.connect(lambda w=worker: self._forget(w))
         worker.finished.connect(worker.deleteLater)
@@ -485,6 +530,15 @@ class MainWindow(QMainWindow):
             self.tray_power_action.setText(
                 "關閉 ComfyUI" if self.connected else "啟動 ComfyUI"
             )
+        busy = bool(getattr(self, "_comfy_busy", False))
+        if getattr(self, "power_button", None) is not None:
+            self.power_button.setEnabled(not busy)
+        if getattr(self, "tray_power_action", None) is not None:
+            self.tray_power_action.setEnabled(not busy)
+
+    def _set_comfy_busy(self, busy):
+        self._comfy_busy = bool(busy)
+        self._update_power_button()
 
     def _setup_tray(self):
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -596,6 +650,15 @@ class MainWindow(QMainWindow):
         self.img2img_tab.reload_models()
         self._on_message("ComfyUI 網址已更新")
 
+    def _settings_saved(self):
+        output_dir = Path(str(self.settings.get("output_dir") or ""))
+        if output_dir:
+            self.client.output_dir = output_dir
+        if str(output_dir) != self._last_output_dir:
+            self._last_output_dir = str(output_dir)
+            self.history_tab.refresh()
+        self._on_message("設定已儲存")
+
     def _restore_geometry(self):
         win = self.settings.get_window()
         size = win.get("size")
@@ -608,7 +671,36 @@ class MainWindow(QMainWindow):
             except (ValueError, TypeError):
                 pass
 
+    def _collect_jobs(self):
+        jobs = []
+        for tab in (self.txt2img_tab, self.img2img_tab, self.caption_tab):
+            getter = getattr(tab, "running_jobs", None)
+            if getter is not None:
+                jobs.extend(getter())
+        if self.history_tab.has_active_task():
+            jobs.extend(self.history_tab.running_jobs())
+        for tab, label in ((self.face_image_tab, "圖片換臉"), (self.face_video_tab, "影片換臉")):
+            worker = getattr(tab, "_worker", None)
+            if worker is not None:
+                jobs.append({"label": label, "cancel": worker.cancel, "worker": worker})
+        for worker in list(self._workers):
+            if worker.isRunning():
+                jobs.append(
+                    {
+                        "label": getattr(worker, "job_label", "背景工作"),
+                        "cancel": None,
+                        "worker": worker,
+                    }
+                )
+        return [job for job in jobs if job.get("worker") is None or job["worker"].isRunning()]
+
     def closeEvent(self, event):
+        if self._close_requested:
+            self._save_and_finish(event)
+            return
+        if self._closing:
+            event.ignore()
+            return
         if (
             not self._quitting
             and bool(self.settings.get("minimize_to_tray", False))
@@ -619,32 +711,60 @@ class MainWindow(QMainWindow):
             self.hide()
             self._tray_hint_once()
             return
-        active = [
-            tab
-            for tab in (
-                self.txt2img_tab,
-                self.img2img_tab,
-                self.face_image_tab,
-                self.face_video_tab,
-            )
-            if tab.has_active_task()
-        ]
-        if active:
+        jobs = self._collect_jobs()
+        if jobs:
+            labels = "\n".join(f"- {job['label']}" for job in jobs)
             answer = QMessageBox.question(
                 self,
                 "關閉",
-                "目前有任務正在執行，關閉會中斷它。確定要關閉嗎？",
+                f"目前有任務正在執行，關閉會中斷它：\n{labels}\n\n確定要關閉嗎？",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
             if answer != QMessageBox.Yes:
                 event.ignore()
                 return
-            for tab in active:
+            self._closing = True
+            for job in jobs:
+                cancel = job.get("cancel")
+                if cancel is None:
+                    continue
                 try:
-                    tab.interrupt_and_wait(10000)
-                except Exception:
-                    pass
+                    cancel()
+                except Exception as exc:
+                    self._on_message(f"中斷「{job['label']}」失敗：{exc}")
+            self._shutdown_deadline = time.time() + 15
+            self.statusBar().showMessage(f"正在結束 {len(jobs)} 個工作…")
+            event.ignore()
+            QTimer.singleShot(200, self._poll_shutdown)
+            return
+        self._save_and_finish(event)
+
+    def _poll_shutdown(self):
+        jobs = self._collect_jobs()
+        if not jobs:
+            self._closing = False
+            self._close_requested = True
+            self.close()
+            return
+        labels = "、".join(job["label"] for job in jobs)
+        if time.time() >= self._shutdown_deadline:
+            answer = QMessageBox.question(
+                self,
+                "關閉",
+                f"以下工作仍未結束：{labels}\n\n要繼續等待嗎？選「否」取消關閉。",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if answer != QMessageBox.Yes:
+                self._closing = False
+                self.statusBar().showMessage("已取消關閉，工作繼續執行", 5000)
+                return
+            self._shutdown_deadline = time.time() + 15
+        self.statusBar().showMessage(f"正在結束工作（{len(jobs)}）：{labels}")
+        QTimer.singleShot(200, self._poll_shutdown)
+
+    def _save_and_finish(self, event):
         for tab in (
             self.txt2img_tab,
             self.img2img_tab,
@@ -654,16 +774,16 @@ class MainWindow(QMainWindow):
         ):
             try:
                 tab.save_state()
-            except Exception:
-                pass
+            except Exception as exc:
+                self._on_message(f"儲存狀態失敗：{exc}")
         self.settings.set_window(
             size=[self.width(), self.height()],
             geometry=bytes(self.saveGeometry().toHex()).decode("ascii"),
         )
         try:
             self.settings.save()
-        except OSError:
-            pass
+        except OSError as exc:
+            self._on_message(f"儲存設定失敗：{exc}")
         if self.stats_worker is not None:
             self.stats_worker.stop()
             self.stats_worker = None
@@ -673,3 +793,7 @@ class MainWindow(QMainWindow):
         if self.tray is not None:
             self.tray.hide()
         super().closeEvent(event)
+
+
+
+

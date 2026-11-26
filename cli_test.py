@@ -1,9 +1,9 @@
-import argparse
+﻿import argparse
 import sys
 from pathlib import Path
 
 from core.comfy_client import ComfyClient
-from core.config import load_config
+from core.settings import Settings
 from core.workflow_runner import WorkflowRunner
 
 sys.stdout.reconfigure(encoding="utf-8")
@@ -49,8 +49,8 @@ def main():
     parser.add_argument("--save-preview", action="store_true")
     args = parser.parse_args()
 
-    cfg = load_config()
-    client = ComfyClient(cfg["comfy_url"], cfg["output_dir"], cfg)
+    settings = Settings()
+    client = ComfyClient(settings.get("comfy_url"), settings.get("output_dir"), settings.values)
     runner = WorkflowRunner(client, BASE / "workflows")
 
     values = {}
@@ -90,7 +90,7 @@ def main():
         if not data:
             print("沒有收到預覽影格")
             raise SystemExit(1)
-        dest = Path(cfg["output_dir"]) / "_preview_last.jpg"
+        dest = Path(settings.get("output_dir")) / "_preview_last.jpg"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
         print(f"預覽圖：{dest}")
@@ -98,3 +98,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

@@ -1,4 +1,4 @@
-import time
+﻿import time
 from pathlib import Path
 
 import qtawesome as qta
@@ -91,6 +91,7 @@ class MaskCanvas(QWidget):
         self._offset = QPointF(0, 0)
         self._brush = 40
         self._eraser = False
+        self._stroke_erase = False
         self._painting = False
         self._panning = False
         self._pan_start = QPointF(0, 0)
@@ -161,12 +162,15 @@ class MaskCanvas(QWidget):
         data = bytes(self._mask.constBits())
         return data.count(255) > 0
 
-    def export_mask(self, path):
+    def export_mask(self, path, size=None):
         if self._mask.isNull():
             return None
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        if not self._mask.save(str(path), "PNG"):
+        mask = self._mask
+        if size is not None and mask.size() != size:
+            mask = mask.scaled(size, Qt.IgnoreAspectRatio, Qt.FastTransformation)
+        if not mask.save(str(path), "PNG"):
             return None
         return str(path)
 
@@ -263,8 +267,9 @@ class MaskCanvas(QWidget):
     def mousePressEvent(self, event):
         if self._image.isNull():
             return
-        if event.button() == Qt.LeftButton and event.modifiers() & Qt.ShiftModifier:
-            self._eraser = True
+        self._stroke_erase = bool(
+            event.button() == Qt.LeftButton and event.modifiers() & Qt.ShiftModifier
+        )
         if event.button() == Qt.MiddleButton or (
             event.button() == Qt.LeftButton and self._space_down()
         ):
@@ -274,7 +279,7 @@ class MaskCanvas(QWidget):
             return
         if event.button() == Qt.LeftButton:
             self._painting = True
-            self._paint_at(self._to_image(event.position()))
+            self._paint_at(self._to_image(event.position()), erase=True if self._stroke_erase else None)
 
     def mouseMoveEvent(self, event):
         if self._panning:
@@ -284,7 +289,7 @@ class MaskCanvas(QWidget):
             self.update()
             return
         if self._painting:
-            self._paint_at(self._to_image(event.position()))
+            self._paint_at(self._to_image(event.position()), erase=True if self._stroke_erase else None)
 
     def mouseReleaseEvent(self, event):
         if self._panning:
@@ -293,6 +298,7 @@ class MaskCanvas(QWidget):
             return
         if self._painting:
             self._painting = False
+            self._stroke_erase = False
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Space:
@@ -836,3 +842,6 @@ class PreviewPane(QWidget):
             button.move(x, 10)
             x -= 4
             button.raise_()
+
+
+

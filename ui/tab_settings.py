@@ -29,6 +29,7 @@ THEME_LABELS = {
 
 class SettingsTab(QWidget):
     saved = Signal()
+    message = Signal(str)
     theme_changed = Signal(str)
     comfy_url_changed = Signal(str)
     favorite_tags_changed = Signal()
@@ -252,7 +253,12 @@ class SettingsTab(QWidget):
         self.settings.set("auto_translate", self.translate_check.isChecked())
         self.settings.set("minimize_to_tray", self.minimize_check.isChecked())
         self.settings.set("notify_on_done", self.notify_check.isChecked())
-        self.settings.save()
+        try:
+            self.settings.save()
+        except OSError as exc:
+            self.hint.setText(f"無法儲存設定：{exc}")
+            self.message.emit(f"無法儲存設定：{exc}")
+            return
         if url != old_url:
             self.comfy_url_changed.emit(url)
         self.hint.setText("已儲存到 config.local.json")

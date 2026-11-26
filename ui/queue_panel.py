@@ -1,4 +1,4 @@
-from PySide6.QtCore import Qt, QTimer, Signal
+﻿from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -40,7 +40,15 @@ class QueuePanel(QWidget):
         self._timer = QTimer(self)
         self._timer.setInterval(2000)
         self._timer.timeout.connect(self.refresh)
+
+    def showEvent(self, event):
+        super().showEvent(event)
         self._timer.start()
+        self.refresh()
+
+    def hideEvent(self, event):
+        self._timer.stop()
+        super().hideEvent(event)
 
     def _build(self):
         layout = QVBoxLayout(self)
@@ -102,10 +110,14 @@ class QueuePanel(QWidget):
         client = self.client_getter()
         worker = FunctionWorker(lambda: (client.get_queue(), client.client_id), self)
         worker.result.connect(self._loaded)
-        worker.error.connect(lambda _text: None)
+        worker.error.connect(self._load_failed)
         worker.finished.connect(worker.deleteLater)
         self._worker = worker
         worker.start()
+
+    def _load_failed(self, text):
+        self._worker = None
+        self.status.setText(f"無法讀取佇列：{text}")
 
     def _loaded(self, payload):
         self._worker = None
@@ -167,3 +179,5 @@ class QueuePanel(QWidget):
         if hasattr(client, "is_our_client"):
             return client.is_our_client(cid)
         return cid == getattr(client, "client_id", None)
+
+

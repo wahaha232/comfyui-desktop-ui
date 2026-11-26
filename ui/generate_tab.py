@@ -1388,16 +1388,48 @@ class GenerateTab(QWidget):
         return {}
 
     def has_active_task(self):
-        return self._worker is not None or bool(getattr(self, "_styles_loading", False))
+        return (
+            self._worker is not None
+            or bool(getattr(self, "_styles_loading", False))
+            or bool(self._upscale_workers)
+        )
 
     def interrupt_and_wait(self, timeout_ms=10000):
         worker = self._worker
-        if worker is None and not getattr(self, "_styles_loading", False):
+        if not self.has_active_task():
             return True
         self.interrupt()
+        ok = True
         if worker is not None:
-            return worker.wait(int(timeout_ms))
-        return True
+            ok = worker.wait(int(timeout_ms))
+        for up in list(self._upscale_workers):
+            ok = up.wait(int(timeout_ms)) and ok
+        return ok
+
+    def _job_title(self):
+        return "文生圖" if self.workflow_name == "txt2img" else "圖生圖"
+
+    def _cancel_upscale(self, worker):
+        task = getattr(worker, "_comfy_task", None)
+        if task is not None:
+            self.client_getter().interrupt(task=task)
+
+    def running_jobs(self):
+        title = self._job_title()
+        jobs = []
+        if self._worker is not None:
+            jobs.append({"label": f"{title}生成", "cancel": self.interrupt, "worker": self._worker})
+        if getattr(self, "_styles_loading", False):
+            jobs.append({"label": f"{title}全模型批次（取得模型清單）", "cancel": self.interrupt, "worker": None})
+        for worker in list(self._upscale_workers):
+            jobs.append(
+                {
+                    "label": f"{title}放大",
+                    "cancel": lambda w=worker: self._cancel_upscale(w),
+                    "worker": worker,
+                }
+            )
+        return jobs
 
     def _all_checkpoints(self):
         client = self.client_getter()
@@ -1630,12 +1662,14 @@ class GenerateTab(QWidget):
         self.busy_changed.emit(busy)
 
     def interrupt(self):
-        if self._worker is None and not getattr(self, "_styles_loading", False):
+        if self._worker is None and not getattr(self, "_styles_loading", False) and not self._upscale_workers:
             return
         self._interrupted = True
         self._remaining = 0
         self._style_queue = []
         self.message.emit("正在中斷…")
+        for worker in list(self._upscale_workers):
+            self._cancel_upscale(worker)
         if self._worker is not None:
             self._worker.request_interrupt()
         elif getattr(self, "_styles_loading", False):

@@ -1,4 +1,4 @@
-import html
+﻿import html
 import re
 import threading
 
@@ -63,7 +63,7 @@ class Translator:
         try:
             r = requests.get(
                 "https://api.mymemory.translated.net/get",
-                params={"q": text, "langpair": "zh-CN|en"},
+                params={"q": text, "langpair": "zh-TW|en"},
                 timeout=20,
             )
             data = r.json()
@@ -90,3 +90,4 @@ class Translator:
         except Exception:
             pass
         return None
+

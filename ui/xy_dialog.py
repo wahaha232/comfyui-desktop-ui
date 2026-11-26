@@ -337,6 +337,36 @@ class XYDialog(QDialog):
             self._worker.request_interrupt()
         self.status.setText("正在中斷…")
 
+    def is_running(self):
+        return bool(self._running)
+
+    def closeEvent(self, event):
+        if self._running:
+            answer = QMessageBox.question(
+                self,
+                "關閉 XY 比較",
+                "XY 比較仍在執行，關閉會中斷它。確定要關閉嗎？",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+            self.stop()
+            event.ignore()
+            QTimer.singleShot(200, self._poll_close)
+            return
+        super().closeEvent(event)
+
+    def reject(self):
+        self.close()
+
+    def _poll_close(self):
+        if self._running:
+            QTimer.singleShot(200, self._poll_close)
+            return
+        self.close()
+
     def _finish(self):
         self._running = False
         self.start_button.setEnabled(True)
