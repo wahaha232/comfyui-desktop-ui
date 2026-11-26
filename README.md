@@ -14,6 +14,22 @@
 - 反推模型下載失敗時的手動補檔方式：`docs/WD14_手動下載.md`。
 - ComfyUI 自訂節點原始碼：`custom_nodes/comfyui_faceswap_onnx/`（模型需自行下載，見該目錄 README）。
 
+## 給 AI 工具（Kilo、Antigravity 等）：只讀需要的檔案
+
+**不要一次讀取整個倉庫**，會浪費大量額度。開工時只讀：
+
+1. `PROGRESS.md`（目前進度與下一步）
+2. 本次任務的提示詞檔（例如 `docs/批次執行提示詞_v3.md`）及它指定的檔案
+3. `docs/共用規則.md`
+4. 任務要修改的程式檔（`core/`、`ui/`、`workflows/` 底下，依需要逐一開啟）
+
+以下除非任務明確要求，否則**不要讀**：
+
+- `docs/screenshots/`（驗收截圖，約 20 張 PNG）
+- `docs/reports/`（舊的驗收和批次報告；只在接續同一批次時讀那一份）
+- 已完成階段的提示詞：`docs/S1～S9*`、`docs/批次執行提示詞_v2.md`、`docs/E1E2_*`、`docs/開發規格_v1.md`
+- `custom_nodes/`（不准修改）
+
 ## 家裡電腦第一次設定
 
 ```powershell
