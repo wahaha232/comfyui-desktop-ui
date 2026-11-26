@@ -24,6 +24,7 @@
 - S10-2 進度（2026-11-26 08:12～08:55）：沿用上次未提交的 7 檔修改並修正——移除危險的「只有一個任務就取消它」fallback、移除 TypeError 相容分支、預覽 metadata 解析失敗改為略過、WebSocket 關閉錯誤改記錄；`s10_2_test.py` 23/23 PASS；`s21_test.py` 的 queue_prompt monkeypatch 簽名已配合新 API 調整。程式已 commit（d2e464a）。
 - S10-2 回歸（08:55 前）：s2_main、s2_theme、s2_state、s5_2 11/11、s7_1 14/14、s7_2 23/23、s8 18/18、s9_1 10/10、s9_2 15/15、s4 10/10、s5_1 16/16、s5_3 14/14、s5_4 14/14、s5_5 12/12 全 PASS。
 - S10-2 未完成（12:00 接續）：s9_3、s9_4 因 GPU 被外部工作占用（nvidia-smi 81%、ComfyUI 佇列空、4 步生成實測 73 秒）逾時未完成；s2_e2e、s21 未跑；S10-2 的並行整合驗收（文生圖＋圖生圖交錯、反推同時、排隊中斷、換臉引擎）尚未做，狀態維持 🟡。
+- 2026-11-26 13:55 使用者指示：18:00 一次全部完成（S10-2 剩餘＋S10-3～S10-5＋build_exe＋Telegram 檢查＋總報告＋TG 推播），不中途等審查。
 - 2026-11-25 08:55 觸發：已過 08:50（尖峰前 10 分鐘）不開始新項目，未開工；等 12:00 離峰再執行。
 - 全部完成時（或 ⛔ 結束時）：用 `.venv\Scripts\python.exe tools\tg_notify.py "<訊息>"` 推播 Telegram 通知（token 讀 `G:\ComfyUI\telegram_bot\config.json`，chat_id 預設讀 `state.json` 最後互動者；`--check` 只驗證不發送）。
 
