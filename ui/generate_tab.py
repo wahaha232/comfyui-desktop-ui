@@ -1676,16 +1676,19 @@ class GenerateTab(QWidget):
         source = path
         adult = bool(self._adult_by_path.get(path, self._output_adult(bool(self.adult_getter()))))
         runner = WorkflowRunner(self.client_getter(), self.workflows_dir)
+        comfy_task = runner.client.new_task() if hasattr(runner.client, "new_task") else None
 
         def task():
             outputs = runner.run(
                 "upscale",
                 {"image": source, "scale_by": float(ratio) / 4.0},
                 adult_mode=False,
+                task=comfy_task,
             )
             return outputs[0] if outputs else ""
 
         worker = FunctionWorker(task, self)
+        worker._comfy_task = comfy_task
         worker.result.connect(
             lambda out, src=source, r=ratio, ad=adult: self._upscale_done(out, src, r, ad)
         )

@@ -23,14 +23,14 @@ class WorkflowRunner:
         node_id, section, field = dotted.split(".", 2)
         return graph[node_id][section][field]
 
-    def run(self, name, values, adult_mode=False, on_progress=None, on_preview=None):
+    def run(self, name, values, adult_mode=False, on_progress=None, on_preview=None, task=None):
         graph = self._build(name, values, adult_mode)
-        prompt_id = self.client.run(graph, on_progress=on_progress, on_preview=on_preview)
+        prompt_id = self.client.run(graph, on_progress=on_progress, on_preview=on_preview, task=task)
         return self.client.get_outputs(prompt_id)
 
-    def run_text(self, name, values, on_progress=None):
+    def run_text(self, name, values, on_progress=None, task=None):
         graph = self._build(name, values)
-        prompt_id = self.client.run(graph, on_progress=on_progress)
+        prompt_id = self.client.run(graph, on_progress=on_progress, task=task)
         entry = self.client._get(f"/history/{prompt_id}").get(prompt_id) or {}
         outputs = entry.get("outputs") or {}
         output_node = (self._load(self.workflows_dir / f"{name}.map.json").get("output_node"))

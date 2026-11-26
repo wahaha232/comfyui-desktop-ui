@@ -73,11 +73,16 @@ class GenerateWorker(QThread):
         self.settings = settings
         self.translator = translator
         self._interrupting = False
+        client = getattr(self.runner, "client", None)
+        self._task = client.new_task() if client is not None and hasattr(client, "new_task") else None
 
     def current_seed(self):
         return self.values.get("seed")
 
     def request_interrupt(self):
+        if self._task is not None:
+            with self._task._lock:
+                self._task.cancel_requested = True
         if self._interrupting:
             return
         self._interrupting = True
@@ -85,10 +90,10 @@ class GenerateWorker(QThread):
 
     def _do_interrupt(self):
         try:
-            if self.isRunning():
-                self.runner.client.interrupt()
-        except Exception:
-            pass
+            if self.isRunning() or self._task is not None:
+                self.runner.client.interrupt(task=self._task)
+        except Exception as exc:
+            self.notice.emit(f"中斷失敗：{exc}")
         finally:
             self._interrupting = False
 
@@ -120,6 +125,7 @@ class GenerateWorker(QThread):
                 adult_mode=self.adult_mode,
                 on_progress=self._on_progress,
                 on_preview=self._on_preview,
+                task=self._task,
             )
         except Exception as exc:
             self.failed.emit(friendly_error(exc))

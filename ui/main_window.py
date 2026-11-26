@@ -300,7 +300,6 @@ class MainWindow(QMainWindow):
                 self._busy_counts[tab] = len(getattr(tab, "results", []))
             self.progress.start()
         else:
-            self.progress.finish()
             self._refresh_queue()
             if tab is not None:
                 before = self._busy_counts.pop(tab, None)
@@ -313,6 +312,8 @@ class MainWindow(QMainWindow):
                         self._notify(f"{title}完成", f"{gained} 張", key)
                     elif error:
                         self._notify(f"{title}失敗", error, key)
+            if not self._busy_counts:
+                self.progress.finish()
 
     def _on_message(self, text):
         self.statusBar().showMessage(str(text), 8000)

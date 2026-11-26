@@ -1,3 +1,4 @@
+import threading
 import time
 from pathlib import Path
 
@@ -49,16 +50,24 @@ class TaggerWorker(QThread):
         super().__init__(parent)
         self.runner = runner
         self.values = values
+        client = getattr(self.runner, "client", None)
+        self._task = client.new_task() if client is not None and hasattr(client, "new_task") else None
 
     def interrupt(self):
+        if self._task is not None:
+            with self._task._lock:
+                self._task.cancel_requested = True
+        threading.Thread(target=self._do_interrupt, daemon=True).start()
+
+    def _do_interrupt(self):
         try:
-            self.runner.client.interrupt()
-        except Exception:
-            pass
+            self.runner.client.interrupt(task=self._task)
+        except Exception as exc:
+            self.failed.emit(f"中斷失敗：{exc}")
 
     def run(self):
         try:
-            text = self.runner.run_text(WORKFLOW, self.values)
+            text = self.runner.run_text(WORKFLOW, self.values, task=self._task)
         except Exception as exc:
             self.failed.emit(friendly_error(exc))
             return
@@ -78,13 +87,21 @@ class BatchTaggerWorker(QThread):
         self.prefix = str(prefix or "").strip()
         self.policy = policy
         self._stop = False
+        self._current_task = None
 
     def stop(self):
         self._stop = True
+        task = self._current_task
+        if task is not None:
+            with task._lock:
+                task.cancel_requested = True
+        threading.Thread(target=lambda t=task: self._do_stop(t), daemon=True).start()
+
+    def _do_stop(self, task):
         try:
-            self.runner.client.interrupt()
-        except Exception:
-            pass
+            self.runner.client.interrupt(task=task)
+        except Exception as exc:
+            self.failed.emit("", f"中斷失敗：{exc}")
 
     def _target(self, path):
         if self.policy == "另存 _tags":
@@ -103,11 +120,23 @@ class BatchTaggerWorker(QThread):
                 skip += 1
                 self.progress.emit(index, total, f"第 {index} / {total} 張（略過）")
                 continue
+            client = getattr(self.runner, "client", None)
+            task = client.new_task() if client is not None and hasattr(client, "new_task") else None
+            self._current_task = task
+            if self._stop:
+                break
             try:
-                text = self.runner.run_text(
-                    WORKFLOW, dict(self.values, image=str(path))
-                )
+                try:
+                    text = self.runner.run_text(
+                        WORKFLOW, dict(self.values, image=str(path)), task=task
+                    )
+                except TypeError:
+                    text = self.runner.run_text(
+                        WORKFLOW, dict(self.values, image=str(path))
+                    )
             except Exception as exc:
+                if self._stop:
+                    break
                 fail += 1
                 self.failed.emit(str(path), str(exc))
             else:

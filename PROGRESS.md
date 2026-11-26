@@ -20,7 +20,8 @@
 | S10-4 ComfyProcess 程序管理 | ⬜ |
 | S10-5 已確認的小問題 | ⬜ |
 
-- 下一個：S10-2
+- 下一個：S10-2（程式已完成並 commit，待回歸測試；12:00 接續）
+- S10-2 進度（2026-11-26 08:12～08:45）：沿用上次未提交的 7 檔修改並修正——移除危險的「只有一個任務就取消它」fallback、移除 TypeError 相容分支、預覽 metadata 解析失敗改為略過、WebSocket 關閉錯誤改記錄；`s10_2_test.py` 23/23 PASS；`s21_test.py` 的 queue_prompt monkeypatch 簽名已配合新 API 調整。回歸未跑完，12:00 接續。
 - 2026-11-25 08:55 觸發：已過 08:50（尖峰前 10 分鐘）不開始新項目，未開工；等 12:00 離峰再執行。
 - 全部完成時（或 ⛔ 結束時）：用 `.venv\Scripts\python.exe tools\tg_notify.py "<訊息>"` 推播 Telegram 通知（token 讀 `G:\ComfyUI\telegram_bot\config.json`，chat_id 預設讀 `state.json` 最後互動者；`--check` 只驗證不發送）。
 

@@ -69,8 +69,7 @@ class QueuePanel(QWidget):
     def _make_card(self, state, item, pending):
         prompt_id = item[1]
         prompt = item[2] if len(item) > 2 else {}
-        extra = item[3] if len(item) > 3 else {}
-        is_ours = isinstance(extra, dict) and extra.get("client_id") == self.client_getter().client_id
+        is_ours = self._is_ours(item)
         card = QFrame()
         card.setFrameShape(QFrame.StyledPanel)
         card.setStyleSheet(
@@ -162,4 +161,9 @@ class QueuePanel(QWidget):
     def _is_ours(self, item):
         client = self.client_getter()
         extra = item[3] if len(item) > 3 else {}
-        return isinstance(extra, dict) and extra.get("client_id") == client.client_id
+        if not isinstance(extra, dict):
+            return False
+        cid = extra.get("client_id")
+        if hasattr(client, "is_our_client"):
+            return client.is_our_client(cid)
+        return cid == getattr(client, "client_id", None)

@@ -1,5 +1,7 @@
 import fnmatch
 import json
+import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -22,15 +24,43 @@ class ComfyError(Exception):
         self.node_errors = node_errors or {}
 
 
+class ComfyTask:
+    def __init__(self, client_id=None):
+        self.client_id = str(client_id or uuid.uuid4())
+        self.prompt_id = None
+        self.cancel_requested = False
+        self.cancelled = False
+        self.finished = False
+        self._lock = threading.Lock()
+
+
 class ComfyClient:
     def __init__(self, comfy_url, output_dir, config=None):
         self.url = comfy_url.rstrip("/")
         self.output_dir = Path(output_dir)
         self.config = config or {}
         self.client_id = str(uuid.uuid4())
-        self.current_prompt_id = None
-        self._cancelled_prompts = set()
-        self._pending_cancel = False
+        self._lock = threading.Lock()
+        self._client_ids = {self.client_id}
+        self._active_tasks = {}
+        self._default_task = None
+
+    def new_task(self):
+        task = ComfyTask()
+        with self._lock:
+            self._client_ids.add(task.client_id)
+        return task
+
+    @property
+    def client_ids(self):
+        with self._lock:
+            return set(self._client_ids)
+
+    def is_our_client(self, client_id):
+        if not client_id:
+            return False
+        with self._lock:
+            return str(client_id) in self._client_ids
 
     def _get(self, path, timeout=30):
         r = requests.get(f"{self.url}{path}", timeout=timeout)
@@ -42,8 +72,11 @@ class ComfyClient:
         r.raise_for_status()
         return r.json() if r.text else {}
 
-    def queue_prompt(self, workflow):
-        payload = {"prompt": workflow, "client_id": self.client_id}
+    def queue_prompt(self, workflow, client_id=None):
+        cid = str(client_id or self.client_id)
+        with self._lock:
+            self._client_ids.add(cid)
+        payload = {"prompt": workflow, "client_id": cid}
         try:
             res = self._post("/prompt", payload)
         except requests.HTTPError as exc:
@@ -98,31 +131,57 @@ class ComfyClient:
                 messages.append("未知錯誤")
         return "ComfyUI 工作流錯誤：" + "；".join(messages)
 
-    def run(self, workflow, on_progress=None, on_preview=None, timeout=900):
+    def run(self, workflow, on_progress=None, on_preview=None, timeout=900, task=None):
+        if task is None:
+            with self._lock:
+                if (
+                    self._default_task is not None
+                    and self._default_task.prompt_id is None
+                    and not self._default_task.finished
+                ):
+                    task = self._default_task
+                else:
+                    task = ComfyTask()
+                    self._default_task = task
+                self._client_ids.add(task.client_id)
+        else:
+            with self._lock:
+                self._client_ids.add(task.client_id)
+
         prompt_id = None
         ws = websocket.WebSocket()
-        ws.connect(self._ws_url())
+        ws.connect(self._ws_url(task.client_id))
         ws.settimeout(1.0)
         try:
-            prompt_id = self.queue_prompt(workflow)
-            self.current_prompt_id = prompt_id
-            if self._pending_cancel:
-                self._pending_cancel = False
-                self._cancel_queued(prompt_id)
+            prompt_id = self.queue_prompt(workflow, client_id=task.client_id)
+            with self._lock:
+                with task._lock:
+                    task.prompt_id = prompt_id
+                    should_cancel = task.cancel_requested
+                self._active_tasks[prompt_id] = task
+            if should_cancel:
+                self._cancel_queued(prompt_id, task=task)
                 raise RuntimeError("已取消")
-            self._listen(ws, prompt_id, on_progress, on_preview, timeout)
+            self._listen(ws, prompt_id, on_progress, on_preview, timeout, task=task)
         finally:
-            self._pending_cancel = False
-            ws.close()
-            self.current_prompt_id = None
-            if prompt_id:
-                self._cancelled_prompts.discard(prompt_id)
+            try:
+                ws.close()
+            except Exception as exc:
+                print(f"關閉 WebSocket 失敗：{exc}", file=sys.stderr)
+            with self._lock:
+                with task._lock:
+                    task.finished = True
+                if prompt_id:
+                    self._active_tasks.pop(prompt_id, None)
+                if self._default_task is task:
+                    self._default_task = None
         return prompt_id
 
-    def _ws_url(self):
+    def _ws_url(self, client_id=None):
+        cid = str(client_id or self.client_id)
         host = self.url.split("://", 1)[-1]
         scheme = "wss" if self.url.startswith("https://") else "ws"
-        return f"{scheme}://{host}/ws?clientId={self.client_id}"
+        return f"{scheme}://{host}/ws?clientId={cid}"
 
     def _history_exists(self, prompt_id):
         try:
@@ -130,11 +189,11 @@ class ComfyClient:
         except requests.RequestException:
             return False
 
-    def _listen(self, ws, prompt_id, on_progress, on_preview, timeout):
+    def _listen(self, ws, prompt_id, on_progress, on_preview, timeout, task=None):
         deadline = time.time() + timeout
         last_message = time.time()
         while True:
-            if prompt_id in self._cancelled_prompts:
+            if task is not None and (task.cancelled or task.cancel_requested):
                 raise RuntimeError("已取消")
             now = time.time()
             if now > deadline:
@@ -149,13 +208,32 @@ class ComfyClient:
                 continue
             last_message = time.time()
             if isinstance(out, (bytes, bytearray)):
-                if on_preview and len(out) >= 8 and int.from_bytes(out[:4], "big") == 1:
-                    on_preview(bytes(out[8:]))
+                if on_preview and len(out) >= 8:
+                    event_type = int.from_bytes(out[:4], "big")
+                    if event_type == 1:
+                        on_preview(bytes(out[8:]))
+                    elif event_type == 4:
+                        meta_len = int.from_bytes(out[4:8], "big")
+                        if 0 < meta_len < len(out) - 8:
+                            try:
+                                meta = json.loads(bytes(out[8:8 + meta_len]).decode("utf-8"))
+                            except (ValueError, UnicodeDecodeError):
+                                meta = None
+                            if isinstance(meta, dict) and meta.get("prompt_id") in (None, prompt_id):
+                                on_preview(bytes(out[8 + meta_len:]))
                 continue
             message = json.loads(out)
             mtype = message.get("type")
             data = message.get("data") or {}
-            if data.get("prompt_id") not in (None, prompt_id):
+            event_pid = data.get("prompt_id")
+            if event_pid != prompt_id:
+                if (
+                    event_pid is None
+                    and mtype in ("executing", "execution_success")
+                    and (mtype == "execution_success" or data.get("node") is None)
+                    and self._history_exists(prompt_id)
+                ):
+                    break
                 continue
             if mtype == "progress":
                 if on_progress:
@@ -171,14 +249,38 @@ class ComfyClient:
             elif mtype == "execution_interrupted":
                 raise RuntimeError("已中斷")
 
-    def interrupt(self, prompt_id=None):
-        prompt_id = prompt_id or self.current_prompt_id
-        if not prompt_id:
-            self._pending_cancel = True
-            return {}
-        return self._cancel_queued(prompt_id)
+    def interrupt(self, prompt_id=None, task=None):
+        if task is not None:
+            with task._lock:
+                task.cancel_requested = True
+                pid = prompt_id or task.prompt_id
+            if not pid:
+                return {}
+            return self._cancel_queued(pid, task=task)
 
-    def _cancel_queued(self, prompt_id):
+        if prompt_id:
+            with self._lock:
+                matched_task = self._active_tasks.get(prompt_id)
+            if matched_task is not None:
+                with matched_task._lock:
+                    matched_task.cancel_requested = True
+            return self._cancel_queued(prompt_id, task=matched_task)
+
+        with self._lock:
+            target = self._default_task
+            if target is None:
+                target = ComfyTask()
+                target.cancel_requested = True
+                self._default_task = target
+                self._client_ids.add(target.client_id)
+                return {}
+        return self.interrupt(task=target)
+
+    def _cancel_queued(self, prompt_id, task=None):
+        if task is not None:
+            with task._lock:
+                task.cancel_requested = True
+                task.cancelled = True
         for _ in range(10):
             try:
                 queue = self.get_queue()
@@ -186,14 +288,13 @@ class ComfyClient:
                 queue = {}
             running = [item[1] for item in queue.get("queue_running") or []]
             pending = [item[1] for item in queue.get("queue_pending") or []]
-            if prompt_id in running:
-                self._cancelled_prompts.add(prompt_id)
-                return self._post("/interrupt")
             if prompt_id in pending:
-                self._cancelled_prompts.add(prompt_id)
                 return self._post("/queue", {"delete": [prompt_id]})
+            if prompt_id in running:
+                return self._post("/interrupt", {"prompt_id": prompt_id})
+            if self._history_exists(prompt_id):
+                return {}
             time.sleep(0.1)
-        self._cancelled_prompts.add(prompt_id)
         try:
             return self._post("/queue", {"delete": [prompt_id]})
         except requests.RequestException:
