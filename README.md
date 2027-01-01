@@ -2,13 +2,17 @@
 
 用 PySide6 製作的 ComfyUI 桌面程式，連線本機 ComfyUI（127.0.0.1:8188）。
 
-- 功能：文生圖、圖生圖、反推提示詞（WD14）、換臉（ComfyUI FaceSwapONNX / FaceFusion，圖片和影片）
+- 功能：文生圖、圖生圖、影片生成（Wan 2.2 5B）、反推提示詞（WD14）、換臉（ComfyUI FaceSwapONNX / FaceFusion，圖片和影片）
 - 部署位置：家裡電腦 `G:\ComfyUI\desktop_ui`（本倉庫直接 clone 到這裡）
 - 執行環境：`G:\ComfyUI\desktop_ui\.venv`；**所有相關檔案只安裝在 G:\ComfyUI 底下**
 - 開發方式：Kilo（DeepSeek）只在離峰時段開發，進度記錄在 `PROGRESS.md`
 
 ## 近期功能
 
+- **影片生成**：直接輸入提示詞（中英文皆可）產生 mp4；放起始圖片就是圖生影片。不經過任何 AI IDE，不耗額度。
+  - 工作流改自 Comfy-Org/workflow_templates 的 `video_wan2_2_5B_ti2v`（MIT）。
+  - 模型放在 ComfyUI 的 `models\` 底下：`diffusion_models\wan2.2_ti2v_5B_fp16.safetensors`、`text_encoders\umt5_xxl_fp8_e4m3fn_scaled.safetensors`、`vae\wan2.2_vae.safetensors`（Hugging Face `Comfy-Org/Wan_2.2_ComfyUI_Repackaged`；文字編碼器在 `Comfy-Org/Wan_2.1_ComfyUI_repackaged`）。
+  - 影片存到輸出資料夾的 `video\`；歷史頁目前只列圖片。
 - 換臉雙引擎：ComfyUI `FaceSwapONNX`（`hyperswap_1a_256`，256px）與 FaceFusion（含內容檢查）；圖片支援來源/目標/原圖/結果清除、縮圖預覽、轉換進度條。
 - 其他：全模型批次、圖生圖預設提示詞、中文提示詞自動翻譯（預設關閉，需在設定分頁開啟）、`ComfyUI_DesktopUI.exe` 打包（`build_exe.ps1`，onedir 資料夾版，不解壓到 C:）。
 - 反推模型下載失敗時的手動補檔方式：`docs/WD14_手動下載.md`。

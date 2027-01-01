@@ -25,7 +25,10 @@ class WorkflowRunner:
 
     def run(self, name, values, adult_mode=False, on_progress=None, on_preview=None, task=None):
         graph = self._build(name, values, adult_mode)
-        prompt_id = self.client.run(graph, on_progress=on_progress, on_preview=on_preview, task=task)
+        timeout = self._load(self.workflows_dir / f"{name}.map.json").get("timeout", 900)
+        prompt_id = self.client.run(
+            graph, on_progress=on_progress, on_preview=on_preview, timeout=timeout, task=task
+        )
         return self.client.get_outputs(prompt_id)
 
     def run_text(self, name, values, on_progress=None, task=None):
@@ -95,6 +98,12 @@ class WorkflowRunner:
         for key, dotted in fields.items():
             if key in vals and vals[key] is not None:
                 self._assign(graph, dotted, vals[key])
+
+        for key, dotted in (mapping.get("optional_image") or {}).items():
+            if not vals.get(key):
+                node_id, section, field = dotted.split(".", 2)
+                loader_id = graph[node_id][section].pop(field)[0]
+                del graph[loader_id]
 
         self._apply_clip_and_loras(graph, vals.get("loras"), vals.get("clip_skip"))
 

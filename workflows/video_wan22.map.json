@@ -1,0 +1,21 @@
+{
+  "fields": {
+    "positive": "5.inputs.text",
+    "negative": "6.inputs.text",
+    "input_image": "7.inputs.image",
+    "seed": "9.inputs.seed",
+    "steps": "9.inputs.steps",
+    "cfg": "9.inputs.cfg",
+    "width": "8.inputs.width",
+    "height": "8.inputs.height",
+    "length": "8.inputs.length",
+    "unet": "1.inputs.unet_name",
+    "clip": "2.inputs.clip_name",
+    "vae": "3.inputs.vae_name"
+  },
+  "optional_image": {
+    "input_image": "8.inputs.start_image"
+  },
+  "timeout": 7200,
+  "output_node": "12"
+}

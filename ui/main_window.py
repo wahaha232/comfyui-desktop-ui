@@ -29,6 +29,7 @@ from ui.tab_img2img import Img2ImgTab
 from ui.tab_settings import SettingsTab
 from ui.tab_tagger import TaggerTab
 from ui.tab_txt2img import Txt2ImgTab
+from ui.tab_video import VideoTab
 from ui.queue_panel import QueuePanel
 from ui.shell import NavRail, PageContainer
 from ui.widgets import ProgressBar
@@ -51,6 +52,7 @@ ERROR_HINTS = ("沒有回應", "錯誤", "失敗", "不存在", "逾時", "不�
 NAV_PAGES = [
     ("txt2img", "mdi6.image", "文生圖"),
     ("img2img", "mdi6.image-edit", "圖生圖"),
+    ("video", "mdi6.movie-open", "影片生成"),
     ("tagger", "mdi6.tag-text", "反推"),
     ("faceswap_image", "mdi6.account-switch", "換臉-圖片"),
     ("faceswap_video", "mdi6.video", "換臉-影片"),
@@ -165,6 +167,7 @@ class MainWindow(QMainWindow):
         self.face_image_tab = FaceSwapImageTab(self.settings, lambda: self.client, workflows)
         self.face_video_tab = FaceSwapVideoTab(self.settings)
         self.caption_tab = TaggerTab(lambda: self.client, workflows, self.settings)
+        self.video_tab = VideoTab(lambda: self.client, workflows, self.settings)
         self.history_tab = HistoryTab(self.settings)
         self.settings_tab = SettingsTab(self.settings, USER_DIR)
 
@@ -175,6 +178,7 @@ class MainWindow(QMainWindow):
         specs = [
             ("txt2img", "文生圖", self.txt2img_tab),
             ("img2img", "圖生圖", self.img2img_tab),
+            ("video", "影片生成", self.video_tab),
             ("tagger", "反推提示詞", self.caption_tab),
             ("faceswap_image", "換臉-圖片", self.face_image_tab),
             ("faceswap_video", "換臉-影片", self.face_video_tab),
@@ -207,13 +211,14 @@ class MainWindow(QMainWindow):
         for button in (
             getattr(self.txt2img_tab, "generate_button", None),
             getattr(self.img2img_tab, "generate_button", None),
+            self.video_tab.generate_button,
             getattr(self.caption_tab, "run_button", None),
             getattr(self.face_image_tab, "start_button", None),
             getattr(self.face_video_tab, "start_button", None),
         ):
             self._mark_primary(button)
 
-        for tab in (self.txt2img_tab, self.img2img_tab):
+        for tab in (self.txt2img_tab, self.img2img_tab, self.video_tab):
             tab.busy_changed.connect(self._on_busy)
             tab.progress_signal.connect(self.progress.update_progress)
             tab.message.connect(self._on_message)
@@ -324,9 +329,9 @@ class MainWindow(QMainWindow):
                 gained = len(getattr(tab, "results", [])) - (before or 0)
                 if before is not None and not getattr(tab, "_interrupted", False):
                     key = self._page_keys.get(tab, "")
-                    title = {"txt2img": "文生圖", "img2img": "圖生圖"}.get(key, "生成")
+                    title = {"txt2img": "文生圖", "img2img": "圖生圖", "video": "影片生成"}.get(key, "生成")
                     if gained > 0:
-                        self._notify(f"{title}完成", f"{gained} 張", key)
+                        self._notify(f"{title}完成", f"{gained} 個檔案", key)
                     elif error:
                         self._notify(f"{title}失敗", error, key)
             if not self._busy_counts:
@@ -491,6 +496,8 @@ class MainWindow(QMainWindow):
         was_connected = self.connected
         connected = bool(data)
         self._set_connected(connected)
+        if connected and not was_connected:
+            self.video_tab.reload_models()
         if connected and not was_connected and self._comfy_start_pending:
             self._comfy_start_pending = False
             self._on_message("ComfyUI 已啟動")
@@ -576,7 +583,7 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentWidget(container)
             self.nav.set_current(target)
         tab = self._pages.get(target)
-        if tab is not None and getattr(tab, "results", None):
+        if tab is not None and getattr(tab, "results", None) and hasattr(tab, "thumbs"):
             tab.thumbs.setVisible(True)
             if tab.thumbs.count():
                 tab.thumbs.setCurrentRow(tab.thumbs.count() - 1)
@@ -648,6 +655,7 @@ class MainWindow(QMainWindow):
         self._restart_stats()
         self.txt2img_tab.reload_models()
         self.img2img_tab.reload_models()
+        self.video_tab.reload_models()
         self._on_message("ComfyUI 網址已更新")
 
     def _settings_saved(self):
@@ -673,7 +681,7 @@ class MainWindow(QMainWindow):
 
     def _collect_jobs(self):
         jobs = []
-        for tab in (self.txt2img_tab, self.img2img_tab, self.caption_tab):
+        for tab in (self.txt2img_tab, self.img2img_tab, self.video_tab, self.caption_tab):
             getter = getattr(tab, "running_jobs", None)
             if getter is not None:
                 jobs.extend(getter())
@@ -768,6 +776,7 @@ class MainWindow(QMainWindow):
         for tab in (
             self.txt2img_tab,
             self.img2img_tab,
+            self.video_tab,
             self.caption_tab,
             self.face_image_tab,
             self.face_video_tab,
