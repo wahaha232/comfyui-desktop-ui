@@ -1,0 +1,61 @@
+# 推送自動測試＋打包 EXE（不發版）；成品在該次執行的 Artifacts
+name: Build Windows EXE
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    uses: ./.github/workflows/security.yml
+
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: 安裝套件
+        run: python -m pip install -r requirements.txt
+      - name: 單元測試
+        run: python -m unittest discover tests
+      - name: 打包 EXE
+        shell: pwsh
+        run: ./build_exe.ps1
+      - name: 啟動檢查
+        shell: pwsh
+        run: |
+          $dir = "dist/ComfyUI_DesktopUI"
+          foreach ($name in "video_wan22.json", "ffmpegmediaplugin.dll") {
+            if (-not (Get-ChildItem $dir -Recurse -Filter $name)) { throw "打包缺少 $name" }
+          }
+          # 複製一份來跑，成品資料夾不留下設定檔
+          Copy-Item $dir smoke -Recurse
+          $p = Start-Process smoke/ComfyUI_DesktopUI.exe -PassThru
+          $title = ""
+          foreach ($i in 1..30) {
+            Start-Sleep 1
+            $p.Refresh()
+            if ($p.HasExited) { throw "程式啟動後就結束，代碼 $($p.ExitCode)" }
+            $title = $p.MainWindowTitle
+            if ($title) { break }
+          }
+          Stop-Process -Id $p.Id -Force
+          # 啟動失敗時 PyInstaller 會跳出標題不同的錯誤視窗
+          if ($title -ne "ComfyUI 桌面版") { throw "視窗標題不符：'$title'" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ComfyUI_DesktopUI-win64
+          path: dist/ComfyUI_DesktopUI
+          if-no-files-found: error
+          retention-days: 30

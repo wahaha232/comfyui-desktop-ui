@@ -14,7 +14,7 @@
   - 模型放在 ComfyUI 的 `models\` 底下：`diffusion_models\wan2.2_ti2v_5B_fp16.safetensors`、`text_encoders\umt5_xxl_fp8_e4m3fn_scaled.safetensors`、`vae\wan2.2_vae.safetensors`（Hugging Face `Comfy-Org/Wan_2.2_ComfyUI_Repackaged`；文字編碼器在 `Comfy-Org/Wan_2.1_ComfyUI_repackaged`）。
   - 影片存到輸出資料夾的 `video\`；歷史頁目前只列圖片。
 - 換臉雙引擎：ComfyUI `FaceSwapONNX`（`hyperswap_1a_256`，256px）與 FaceFusion（含內容檢查）；圖片支援來源/目標/原圖/結果清除、縮圖預覽、轉換進度條。
-- 其他：全模型批次、圖生圖預設提示詞、中文提示詞自動翻譯（預設關閉，需在設定分頁開啟）、`ComfyUI_DesktopUI.exe` 打包（`build_exe.ps1`，onedir 資料夾版，不解壓到 C:）。
+- 其他：全模型批次、圖生圖預設提示詞、中文提示詞自動翻譯（預設關閉，需在設定分頁開啟）、`ComfyUI_DesktopUI.exe` 打包（`build_exe.ps1`，onedir 資料夾版，不解壓到 C:）；每次推送 GitHub Actions 也會自動打包，到該次執行的 Artifacts 下載 `ComfyUI_DesktopUI-win64`。
 - 反推模型下載失敗時的手動補檔方式：`docs/WD14_手動下載.md`。
 - ComfyUI 自訂節點原始碼：`custom_nodes/comfyui_faceswap_onnx/`（模型需自行下載，見該目錄 README）。
 

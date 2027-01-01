@@ -6,15 +6,17 @@
 $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
+if (-not (Test-Path -LiteralPath $Python)) { $Python = "python" }  # GitHub Actions 沒有 .venv
 
-$env:PIP_CACHE_DIR = "G:\ComfyUI\_cache\pip"
-$env:TEMP = "G:\ComfyUI\_temp"
-$env:TMP = "G:\ComfyUI\_temp"
-$env:HF_HOME = "G:\ComfyUI\_cache\huggingface"
-$env:PYINSTALLER_CONFIG_DIR = "G:\ComfyUI\_cache\pyinstaller"
-
-foreach ($dir in @($env:PIP_CACHE_DIR, $env:TEMP, $env:HF_HOME, $env:PYINSTALLER_CONFIG_DIR)) {
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+if (Test-Path -LiteralPath "G:\ComfyUI") {
+    $env:PIP_CACHE_DIR = "G:\ComfyUI\_cache\pip"
+    $env:TEMP = "G:\ComfyUI\_temp"
+    $env:TMP = "G:\ComfyUI\_temp"
+    $env:HF_HOME = "G:\ComfyUI\_cache\huggingface"
+    $env:PYINSTALLER_CONFIG_DIR = "G:\ComfyUI\_cache\pyinstaller"
+    foreach ($dir in @($env:PIP_CACHE_DIR, $env:TEMP, $env:HF_HOME, $env:PYINSTALLER_CONFIG_DIR)) {
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    }
 }
 
 $DistPath = Join-Path $Root "dist"
