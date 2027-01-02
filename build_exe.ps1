@@ -1,4 +1,4 @@
-# 打包 ComfyUI 桌面版（PyInstaller onedir，資料夾版）
+﻿# 打包 ComfyUI 桌面版（PyInstaller onedir，資料夾版）
 # 執行：powershell -ExecutionPolicy Bypass -File G:\ComfyUI\desktop_ui\build_exe.ps1
 # 產出：G:\ComfyUI\desktop_ui\dist\ComfyUI_DesktopUI\ComfyUI_DesktopUI.exe
 # 所有暫存與快取都指到 G:\ComfyUI，不會解壓到 C:\Users\...\AppData\Local\Temp。
@@ -6,7 +6,14 @@
 $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
-if (-not (Test-Path -LiteralPath $Python)) { $Python = "python" }  # GitHub Actions 沒有 .venv
+if (-not (Test-Path -LiteralPath $Python)) {
+    $FallbackVenv = "G:\ComfyUI\desktop_ui\.venv\Scripts\python.exe"
+    if (Test-Path -LiteralPath $FallbackVenv) {
+        $Python = $FallbackVenv
+    } else {
+        $Python = "python"  # GitHub Actions 沒有 .venv
+    }
+}
 
 if (Test-Path -LiteralPath "G:\ComfyUI") {
     $env:PIP_CACHE_DIR = "G:\ComfyUI\_cache\pip"
