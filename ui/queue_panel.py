@@ -1,4 +1,4 @@
-﻿from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -81,7 +81,7 @@ class QueuePanel(QWidget):
         card = QFrame()
         card.setFrameShape(QFrame.StyledPanel)
         card.setStyleSheet(
-            "QFrame { background-color: rgba(128,128,128,0.10); border-radius: 8px; }"
+            "QFrame { border-radius: 8px; }"
         )
         row = QHBoxLayout(card)
         row.setContentsMargins(8, 6, 8, 6)

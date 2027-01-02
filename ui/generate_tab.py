@@ -4,7 +4,6 @@ import random
 import re
 from pathlib import Path
 
-import qtawesome as qta
 from PySide6.QtCore import QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QCursor, QDesktopServices, QIntValidator, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
@@ -38,6 +37,7 @@ from PySide6.QtWidgets import (
 from core.sidecar import write_sidecar
 from core.translator import Translator
 from core.workflow_runner import WorkflowRunner
+from ui.icons import icon as ui_icon
 from ui.widgets import (
     CollapsibleCard,
     ElidedComboBox,
@@ -177,9 +177,9 @@ class GenerateTab(QWidget):
         positive_row.addWidget(self.positive, 1)
         side = QVBoxLayout()
         side.setSpacing(4)
-        self.history_button = QPushButton(qta.icon("mdi6.history"), "")
+        self.history_button = QPushButton(ui_icon("history"), "")
         self.history_button.setToolTip("提示詞歷史")
-        self.history_button.setFixedSize(30, 30)
+        self.history_button.setFixedSize(32, 32)
         self.history_button.clicked.connect(self._show_prompt_history)
         side.addWidget(self.history_button)
         side.addStretch(1)
@@ -205,19 +205,17 @@ class GenerateTab(QWidget):
         prompt_col.addLayout(negative_row)
         prompt_col.addWidget(self.negative)
 
-        self.tags_toggle = QPushButton("常用標籤 ▼")
+        self.tags_toggle = QPushButton("常用標籤 ▲")
         self.tags_toggle.setCheckable(True)
         self.tags_toggle.setChecked(True)
-        self.tags_toggle.setStyleSheet(
-            "QPushButton:checked { background-color: rgba(128,128,128,0.18);"
-            " font-weight: normal; }"
-        )
+        self.tags_toggle.setProperty("flat", True)
         self.tags_toggle.clicked.connect(self._toggle_tags)
         tags_header = QHBoxLayout()
         tags_header.addWidget(self.tags_toggle)
         tags_header.addStretch(1)
         self.tags_manage = QPushButton("管理")
-        self.tags_manage.setFixedHeight(24)
+        self.tags_manage.setProperty("flat", True)
+        self.tags_manage.setFixedHeight(26)
         self.tags_manage.clicked.connect(self._manage_tags)
         tags_header.addWidget(self.tags_manage)
         prompt_col.addLayout(tags_header)
@@ -234,14 +232,17 @@ class GenerateTab(QWidget):
         prompt_row.addLayout(prompt_col, 1)
 
         action_col = QVBoxLayout()
-        action_col.setSpacing(4)
-        self.generate_button = QPushButton(qta.icon("mdi6.play"), "生成")
+        action_col.setSpacing(6)
+        self.generate_button = QPushButton(ui_icon("play", role="primary_fg"), "生成")
         self.generate_button.setDefault(True)
-        self.generate_button.setMinimumHeight(42)
-        self.generate_button.setMinimumWidth(116)
+        self.generate_button.setMinimumHeight(44)
+        self.generate_button.setMinimumWidth(122)
+        self.generate_button.setCursor(Qt.PointingHandCursor)
         self.generate_button.clicked.connect(self.generate)
-        self.interrupt_button = QPushButton(qta.icon("mdi6.stop"), "中斷")
+        self.interrupt_button = QPushButton(ui_icon("stop", role="danger"), "中斷")
+        self.interrupt_button.setProperty("danger", True)
         self.interrupt_button.setEnabled(False)
+        self.interrupt_button.setCursor(Qt.PointingHandCursor)
         self.interrupt_button.clicked.connect(self.interrupt)
         action_col.addWidget(self.generate_button)
         action_col.addWidget(self.interrupt_button)
@@ -256,8 +257,8 @@ class GenerateTab(QWidget):
 
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
-        left_scroll.setMinimumWidth(220)
-        left_scroll.setMaximumWidth(260)
+        left_scroll.setMinimumWidth(244)
+        left_scroll.setMaximumWidth(284)
         left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         card_host = QWidget()
         cards = QVBoxLayout(card_host)
@@ -409,8 +410,9 @@ class GenerateTab(QWidget):
                 if not tag or not self._tag_allowed(tag):
                     continue
                 button = QPushButton(tag)
-                button.setProperty("segment", True)
+                button.setProperty("chip", True)
                 button.setFixedHeight(26)
+                button.setCursor(Qt.PointingHandCursor)
                 button.setToolTip(f"{group}｜點擊附加，右鍵移除")
                 button.clicked.connect(lambda _=False, t=tag: self._append_tag(t))
                 button.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -572,11 +574,11 @@ class GenerateTab(QWidget):
         layout.addLayout(self.loras_layout)
         self._lora_rows = []
         self._lora_names = []
-        self.lora_button = QPushButton(qta.icon("mdi6.plus"), "加入 LoRA")
+        self.lora_button = QPushButton(ui_icon("plus"), "加入 LoRA")
         self.lora_button.clicked.connect(lambda: self._add_lora_row())
         layout.addWidget(self.lora_button)
 
-        self.styles_button = QPushButton(qta.icon("mdi6.palette-swatch"), "全模型批次")
+        self.styles_button = QPushButton(ui_icon("palette"), "全模型批次")
         self.styles_button.setToolTip("用所有 checkpoint 各產一張（與 TG /styles 相同）")
         self.styles_button.clicked.connect(self.generate_styles)
         self.styles_button.setVisible(self.supports_styles)
@@ -596,7 +598,7 @@ class GenerateTab(QWidget):
 
         layout.addLayout(self._preset_row())
         if self.tab_key == "txt2img":
-            self.xy_button = QPushButton(qta.icon("mdi6.grid"), "XY 參數比較…")
+            self.xy_button = QPushButton(ui_icon("grid"), "XY 參數比較…")
             self.xy_button.clicked.connect(self._open_xy)
             layout.addWidget(self.xy_button)
         self.advanced_card.toggled.connect(self._remember_advanced)
@@ -895,15 +897,15 @@ class GenerateTab(QWidget):
 
     def _result_menu(self, parent):
         menu = QMenu(parent)
-        action = menu.addAction(qta.icon("mdi6.image"), "送到圖生圖")
+        action = menu.addAction(ui_icon("img2img"), "送到圖生圖")
         action.triggered.connect(self._send_img2img)
         path = self._current_path()
-        face = menu.addAction(qta.icon("mdi6.account"), "送到換臉")
+        face = menu.addAction(ui_icon("faceswap_image"), "送到換臉")
         face.setEnabled(bool(path) and not self._sidecar_adult(path))
         face.triggered.connect(self._send_face)
-        caption = menu.addAction(qta.icon("mdi6.tag-text"), "反推")
+        caption = menu.addAction(ui_icon("tagger"), "反推")
         caption.triggered.connect(self._send_caption)
-        upscale = menu.addMenu(qta.icon("mdi6.magnify-plus-outline"), "放大")
+        upscale = menu.addMenu(ui_icon("zoom"), "放大")
         for ratio in (1.5, 2.0, 4.0):
             item = upscale.addAction(f"{ratio:g} 倍")
             item.setEnabled(bool(path))
@@ -911,7 +913,7 @@ class GenerateTab(QWidget):
                 lambda _checked=False, value=ratio: self._upscale_current(value)
             )
         menu.addSeparator()
-        folder = menu.addAction(qta.icon("mdi6.folder-open"), "開啟資料夾")
+        folder = menu.addAction(ui_icon("folder"), "開啟資料夾")
         folder.triggered.connect(self._open_folder)
         return menu
 
@@ -1146,9 +1148,9 @@ class GenerateTab(QWidget):
         self.model_combo.setMinimumWidth(0)
         self.model_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.model_combo.currentTextChanged.connect(self._on_model_changed)
-        self.refresh_button = QPushButton(qta.icon("mdi6.refresh"), "")
+        self.refresh_button = QPushButton(ui_icon("refresh"), "")
         self.refresh_button.setToolTip("重新整理模型清單")
-        self.refresh_button.setFixedWidth(28)
+        self.refresh_button.setFixedWidth(30)
         self.refresh_button.clicked.connect(self.reload_models)
         row.addWidget(QLabel("模型"))
         row.addWidget(self.model_combo, 1)
@@ -1179,14 +1181,16 @@ class GenerateTab(QWidget):
         self.seed_edit = QLineEdit("-1")
         self.seed_edit.setValidator(QIntValidator(-1, 2**31 - 1, self))
         self.seed_edit.setToolTip("-1 = 隨機")
-        dice = QPushButton(qta.icon("mdi6.dice-5"), "")
+        dice = QPushButton(ui_icon("dice"), "")
         dice.setToolTip("設回 -1（隨機）")
-        dice.setFixedWidth(30)
+        dice.setFixedWidth(32)
         dice.clicked.connect(lambda: self.seed_edit.setText("-1"))
-        reuse = QPushButton(qta.icon("mdi6.history"), "")
+        self._dice_button = dice
+        reuse = QPushButton(ui_icon("history"), "")
         reuse.setToolTip("沿用上一張的種子")
-        reuse.setFixedWidth(30)
+        reuse.setFixedWidth(32)
         reuse.clicked.connect(self._reuse_seed)
+        self._reuse_button = reuse
         row.addWidget(QLabel("種子"))
         row.addWidget(self.seed_edit, 1)
         row.addWidget(dice)
@@ -1205,8 +1209,9 @@ class GenerateTab(QWidget):
 
     def _result_buttons(self):
         row = QHBoxLayout()
-        open_button = QPushButton(qta.icon("mdi6.folder-open"), "開啟資料夾")
+        open_button = QPushButton(ui_icon("folder"), "開啟資料夾")
         open_button.clicked.connect(self._open_folder)
+        self._open_folder_button = open_button
         self.to_img2img_button = QPushButton("送到圖生圖")
         self.to_img2img_button.clicked.connect(self._send_img2img)
         self.to_face_button = QPushButton("送到換臉")
@@ -1227,6 +1232,22 @@ class GenerateTab(QWidget):
         row.addWidget(to_caption)
         row.addWidget(self.upscale_button)
         return row
+
+    def refresh_icons(self, theme=None):
+        self.history_button.setIcon(ui_icon("history", theme=theme))
+        self.generate_button.setIcon(ui_icon("play", theme=theme, role="primary_fg"))
+        self.interrupt_button.setIcon(ui_icon("stop", theme=theme, role="danger"))
+        self.refresh_button.setIcon(ui_icon("refresh", theme=theme))
+        self.lora_button.setIcon(ui_icon("plus", theme=theme))
+        self.styles_button.setIcon(ui_icon("palette", theme=theme))
+        if hasattr(self, "xy_button"):
+            self.xy_button.setIcon(ui_icon("grid", theme=theme))
+        if hasattr(self, "_dice_button"):
+            self._dice_button.setIcon(ui_icon("dice", theme=theme))
+        if hasattr(self, "_reuse_button"):
+            self._reuse_button.setIcon(ui_icon("history", theme=theme))
+        if hasattr(self, "_open_folder_button"):
+            self._open_folder_button.setIcon(ui_icon("folder", theme=theme))
 
     def _reuse_seed(self):
         if self._last_seed is None:
@@ -1369,7 +1390,6 @@ class GenerateTab(QWidget):
         if profile.get("clip_skip"):
             values["clip_skip"] = int(profile["clip_skip"])
         self._collect_extra(values)
-        values["loras"] = self._lora_values()
         return values
 
     def _store_tab_state(self, values):
@@ -1849,8 +1869,12 @@ class GenerateTab(QWidget):
     def _apply_custom_state(self, state):
         sampler = str(state.get("sampler_name") or "dpmpp_2m")
         scheduler = str(state.get("scheduler") or "karras")
-        self.sampler_combo.addItem(sampler)
-        self.scheduler_combo.addItem(scheduler)
+        if self.sampler_combo.findText(sampler) < 0:
+            self.sampler_combo.addItem(sampler)
+        self.sampler_combo.setCurrentText(sampler)
+        if self.scheduler_combo.findText(scheduler) < 0:
+            self.scheduler_combo.addItem(scheduler)
+        self.scheduler_combo.setCurrentText(scheduler)
 
     def _apply_pending_model(self):
         model = getattr(self, "_pending_model", None)

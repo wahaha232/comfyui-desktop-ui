@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="52%" stop-color="#112238"/>
+      <stop offset="100%" stop-color="#0b3b3c"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.65"/>
+      <stop offset="50%" stop-color="#2dd4bf" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#818cf8" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="wire1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <linearGradient id="wire2" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5eead4"/>
+      <stop offset="55%" stop-color="#2dd4bf"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle tile -->
+  <rect x="12" y="12" width="232" height="232" rx="54" fill="url(#bg)"/>
+  <rect x="15" y="15" width="226" height="226" rx="51" fill="none" stroke="url(#ring)" stroke-width="4"/>
+
+  <!-- Subtle node-graph connectors -->
+  <path d="M 76 82 C 122 82, 122 128, 168 128" fill="none" stroke="url(#wire1)" stroke-width="11" stroke-linecap="round"/>
+  <path d="M 76 174 C 122 174, 122 128, 168 128" fill="none" stroke="url(#wire2)" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- Left input nodes -->
+  <circle cx="72" cy="82" r="22" fill="#0f172a" stroke="#38bdf8" stroke-width="8"/>
+  <circle cx="72" cy="82" r="7" fill="#7dd3fc"/>
+
+  <circle cx="72" cy="174" r="22" fill="#0f172a" stroke="#818cf8" stroke-width="8"/>
+  <circle cx="72" cy="174" r="7" fill="#c7d2fe"/>
+
+  <!-- Right generative spark node -->
+  <circle cx="174" cy="128" r="38" fill="#0f292e" stroke="url(#spark)" stroke-width="7"/>
+  <path d="M 174 100 L 181 121 L 202 128 L 181 135 L 174 156 L 167 135 L 146 128 L 167 121 Z" fill="url(#spark)"/>
+</svg>

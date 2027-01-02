@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from core.facefusion_runner import FaceFusionError, FaceFusionRunner
 from core.sidecar import write_sidecar
 from ui.widgets import ImagePreview, LabeledSlider, SafeImageDropBox, VideoDropBox
+from ui.workers import FunctionWorker
 
 WARNING = "僅限本人或已取得同意者的臉"
 
@@ -161,7 +162,13 @@ class FaceSwapVideoTab(QWidget):
     def __init__(self, settings, parent=None):
         super().__init__(parent)
         self.settings = settings
-        self.runner = FaceFusionRunner()
+        ffmpeg = str(settings.get("ffmpeg") or r"G:\FaceResearch\bin\ffmpeg\bin\ffmpeg.exe")
+        ffprobe = str(settings.get("ffprobe") or Path(ffmpeg).with_name("ffprobe.exe"))
+        self.runner = FaceFusionRunner(
+            ps1_path=str(settings.get("facefusion_ps1") or r"G:\FaceResearch\run-facefusion.ps1"),
+            ffmpeg=ffmpeg,
+            ffprobe=ffprobe,
+        )
         self._worker = None
         self._info = {}
         self._result = None
@@ -328,7 +335,7 @@ class FaceSwapVideoTab(QWidget):
         out_dir.mkdir(parents=True, exist_ok=True)
         suffix = Path(target).suffix or ".mp4"
         for index in range(1, 10000):
-            path = out_dir / f"{self.prefix}_{index:05d}_{suffix}"
+            path = out_dir / f"{self.prefix}_{index:05d}{suffix}"
             if not path.exists():
                 return path
         raise FaceFusionError("輸出檔名已滿")
@@ -360,22 +367,43 @@ class FaceSwapVideoTab(QWidget):
             return
         out_dir = self._out_dir() / "preview"
         out_dir.mkdir(parents=True, exist_ok=True)
-        try:
+        video_path = self.video_box.path()
+        source_path = self.source_box.path()
+        start_sec = self.start_spin.value()
+        face_idx = self.face_spin.value()
+        enhance = self.enhance_check.isChecked()
+
+        def task():
             frame = self.runner.preview_frame(
-                self.video_box.path(),
-                self.start_spin.value(),
+                video_path,
+                start_sec,
                 out_dir / "preview_frame.jpg",
             )
-            result = self.runner.swap(
-                self.source_box.path(),
+            return self.runner.swap(
+                source_path,
                 frame,
                 out_dir / "preview_result.jpg",
-                face_index=self.face_spin.value(),
-                enhance=self.enhance_check.isChecked(),
+                face_index=face_idx,
+                enhance=enhance,
             )
-        except FaceFusionError as exc:
-            self.message.emit(str(exc))
-            return
+
+        worker = FunctionWorker(task, self)
+        worker.cancel = self.runner.cancel
+        worker.result.connect(self._preview_done)
+        worker.error.connect(self._failed)
+        worker.finished.connect(lambda w=worker: self._finished(w))
+        worker.finished.connect(worker.deleteLater)
+        self._worker = worker
+        self._set_busy(True)
+        self.progress.setRange(0, 0)
+        self.progress_label.setText("單幀預覽處理中…")
+        self.message.emit("正在產生單幀預覽…")
+        worker.start()
+
+    def _preview_done(self, result):
+        self.progress.setRange(0, 100)
+        self.progress.setValue(100)
+        self.progress_label.setText("單幀預覽完成")
         self.preview.set_image(result)
         self.video_frame.hide()
         self.message.emit("單幀預覽完成")
@@ -461,6 +489,7 @@ class FaceSwapVideoTab(QWidget):
         self._player.play()
 
     def _failed(self, text):
+        self.progress.setRange(0, 100)
         self.progress_label.setText("失敗")
         self.message.emit(f"換臉失敗：{text}")
 

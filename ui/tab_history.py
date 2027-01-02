@@ -1,4 +1,4 @@
-﻿import ctypes
+import ctypes
 import hashlib
 import json
 import os
@@ -217,7 +217,7 @@ class HistoryScanWorker(QThread):
         self.done.emit(items)
 
     def _thumb(self, path, mtime):
-        key = hashlib.md5(str(path).encode("utf-8")).hexdigest()[:12]
+        key = hashlib.sha256(str(path).encode("utf-8")).hexdigest()[:12]
         px = int(THUMB_SIZE * self.scale)
         target = self.thumbs_dir / f"{key}_{int(mtime)}_{px}.png"
         if target.exists():
@@ -320,12 +320,6 @@ class HistoryTab(QWidget):
         self.list_view.setMovement(QListView.Static)
         self.list_view.setUniformItemSizes(True)
         self.list_view.setModel(self.model)
-        self.list_view.setStyleSheet(
-            "QListView { background: transparent; border: none; }"
-            "QListView::item { border-radius: 8px; padding: 4px; }"
-            "QListView::item:selected { border: 2px solid #00bfa5;"
-            " background-color: rgba(0,191,165,0.12); }"
-        )
         self.list_view.selectionModel().currentChanged.connect(self._selected)
         self.list_view.verticalScrollBar().valueChanged.connect(self._maybe_load_more)
         self.list_view.verticalScrollBar().rangeChanged.connect(
@@ -455,9 +449,12 @@ class HistoryTab(QWidget):
             elif kind:
                 if item["kind"] != KIND_NAMES.get(kind, ""):
                     continue
-            day = QDate.fromString(
-                datetime.fromtimestamp(item["mtime"]).strftime("%Y-%m-%d"), "yyyy-MM-dd"
-            ).toPython()
+            try:
+                day = QDate.fromString(
+                    datetime.fromtimestamp(item["mtime"]).strftime("%Y-%m-%d"), "yyyy-MM-dd"
+                ).toPython()
+            except (OSError, ValueError, OverflowError):
+                continue
             if day < start or day > end:
                 continue
             if adult_mode == 1 and item["adult"]:
@@ -560,7 +557,10 @@ class HistoryTab(QWidget):
 
     def _open_folder(self):
         if self._current:
-            os.startfile(str(Path(self._current["path"]).parent))
+            try:
+                os.startfile(str(Path(self._current["path"]).parent))
+            except OSError as exc:
+                self.message.emit(f"無法開啟資料夾：{exc}")
 
     def _to_img2img(self):
         if self._current:

@@ -222,7 +222,10 @@ class ComfyClient:
                             if isinstance(meta, dict) and meta.get("prompt_id") in (None, prompt_id):
                                 on_preview(bytes(out[8 + meta_len:]))
                 continue
-            message = json.loads(out)
+            try:
+                message = json.loads(out)
+            except ValueError:
+                continue
             mtype = message.get("type")
             data = message.get("data") or {}
             event_pid = data.get("prompt_id")
@@ -341,21 +344,38 @@ class ComfyClient:
             raise RuntimeError("ComfyUI 執行失敗")
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        root_resolved = self.output_dir.resolve()
         paths = []
+        seen = set()
         outputs = entry.get("outputs") or {}
         for node_id in sorted(outputs):
-            for image in outputs[node_id].get("images") or []:
+            node_out = outputs[node_id] or {}
+            media_items = []
+            for key in ("images", "videos", "gifs"):
+                media_items.extend(node_out.get(key) or [])
+            for item in media_items:
+                if not isinstance(item, dict) or not item.get("filename"):
+                    continue
+                filename = Path(str(item["filename"])).name
+                subfolder = str(item.get("subfolder") or "").strip().strip("/\\")
+                media_key = (subfolder, filename, item.get("type", "output"))
+                if media_key in seen:
+                    continue
+                seen.add(media_key)
                 r = requests.get(
                     f"{self.url}/view",
                     params={
-                        "filename": image["filename"],
-                        "subfolder": image.get("subfolder", ""),
-                        "type": image.get("type", "output"),
+                        "filename": item["filename"],
+                        "subfolder": item.get("subfolder", ""),
+                        "type": item.get("type", "output"),
                     },
                     timeout=120,
                 )
                 r.raise_for_status()
-                dest = self.output_dir / image.get("subfolder", "") / image["filename"]
+                safe_sub = Path(*[p for p in Path(subfolder).parts if p not in ("", ".", "..")]) if subfolder else Path()
+                dest = (self.output_dir / safe_sub / filename).resolve()
+                if root_resolved != dest and root_resolved not in dest.parents:
+                    raise ComfyError(f"不安全的輸出路徑：{item['filename']}")
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(r.content)
                 paths.append(str(dest))
@@ -373,7 +393,7 @@ class ComfyClient:
         result = []
         seen = set()
         for name in names:
-            base = str(name).rsplit("/", 1)[-1]
+            base = str(name).rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
             key = base.lower()
             if key in seen or key in exclude:
                 continue

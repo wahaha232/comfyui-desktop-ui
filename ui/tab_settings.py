@@ -240,7 +240,10 @@ class SettingsTab(QWidget):
     def _theme_selected(self, index):
         key = self.theme_combo.itemData(index) or "dark"
         self.settings.set("theme", key)
-        self.settings.save()
+        try:
+            self.settings.save()
+        except OSError as exc:
+            self.hint.setText(f"無法儲存設定：{exc}")
         self.theme_changed.emit(key)
 
     def save(self):

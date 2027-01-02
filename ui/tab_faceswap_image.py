@@ -32,16 +32,21 @@ class ComfyFaceWorker(QThread):
         super().__init__(parent)
         self.runner = runner
         self.values = dict(values)
+        client = getattr(self.runner, "client", None)
+        self._task = client.new_task() if client is not None and hasattr(client, "new_task") else None
 
     def cancel(self):
+        if self._task is not None:
+            with self._task._lock:
+                self._task.cancel_requested = True
         try:
-            self.runner.client.interrupt()
+            self.runner.client.interrupt(task=self._task)
         except Exception:
             pass
 
     def run(self):
         try:
-            outputs = self.runner.run("faceswap_onnx", self.values)
+            outputs = self.runner.run("faceswap_onnx", self.values, task=self._task)
         except Exception as exc:
             self.failed.emit(friendly_error(exc))
             return
@@ -93,7 +98,13 @@ class FaceSwapImageTab(QWidget):
         self.settings = settings
         self.client_getter = client_getter
         self.workflows_dir = Path(workflows_dir)
-        self.facefusion = FaceFusionRunner()
+        ffmpeg = str(settings.get("ffmpeg") or r"G:\FaceResearch\bin\ffmpeg\bin\ffmpeg.exe")
+        ffprobe = str(settings.get("ffprobe") or Path(ffmpeg).with_name("ffprobe.exe"))
+        self.facefusion = FaceFusionRunner(
+            ps1_path=str(settings.get("facefusion_ps1") or r"G:\FaceResearch\run-facefusion.ps1"),
+            ffmpeg=ffmpeg,
+            ffprobe=ffprobe,
+        )
         self._worker = None
         self._result = None
         self._adult = False
@@ -281,7 +292,7 @@ class FaceSwapImageTab(QWidget):
         out_dir.mkdir(parents=True, exist_ok=True)
         suffix = Path(target).suffix or ".png"
         for index in range(1, 10000):
-            path = out_dir / f"faceswap_img_{index:05d}_{suffix}"
+            path = out_dir / f"faceswap_img_{index:05d}{suffix}"
             if not path.exists():
                 return path
         raise FaceFusionError("輸出檔名已滿")

@@ -1,8 +1,8 @@
-﻿import sys
+import sys
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
-import qtawesome as qta
 from PySide6.QtCore import QByteArray, QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -30,9 +30,10 @@ from ui.tab_settings import SettingsTab
 from ui.tab_tagger import TaggerTab
 from ui.tab_txt2img import Txt2ImgTab
 from ui.tab_video import VideoTab
+from ui.icons import app_icon
 from ui.queue_panel import QueuePanel
 from ui.shell import NavRail, PageContainer
-from ui.widgets import ProgressBar
+from ui.widgets import CollapsibleCard, PreviewPane, ProgressBar
 from ui.workers import FunctionWorker, StatsWorker
 
 BASE_DIR = resource_dir()
@@ -50,15 +51,15 @@ ERROR_PREFIXES = (
 ERROR_HINTS = ("沒有回應", "錯誤", "失敗", "不存在", "逾時", "不能", "必須", "FaceFusion", "內容檢查", "偵測不到", "節點")
 
 NAV_PAGES = [
-    ("txt2img", "mdi6.image", "文生圖"),
-    ("img2img", "mdi6.image-edit", "圖生圖"),
-    ("video", "mdi6.movie-open", "影片生成"),
-    ("tagger", "mdi6.tag-text", "反推"),
-    ("faceswap_image", "mdi6.account-switch", "換臉-圖片"),
-    ("faceswap_video", "mdi6.video", "換臉-影片"),
-    ("history", "mdi6.history", "歷史"),
+    ("txt2img", "txt2img", "文生圖"),
+    ("img2img", "img2img", "圖生圖"),
+    ("video", "video", "影片生成"),
+    ("tagger", "tagger", "反推"),
+    ("faceswap_image", "faceswap_image", "換臉-圖片"),
+    ("faceswap_video", "faceswap_video", "換臉-影片"),
+    ("history", "history", "歷史"),
 ]
-NAV_BOTTOM_PAGES = [("settings", "mdi6.cog", "設定")]
+NAV_BOTTOM_PAGES = [("settings", "settings", "設定")]
 
 
 class MainWindow(QMainWindow):
@@ -92,7 +93,7 @@ class MainWindow(QMainWindow):
         self._last_output_dir = str(self.settings.get("output_dir") or "")
 
         self.setWindowTitle("ComfyUI 桌面版")
-        self.setWindowIcon(qta.icon("mdi6.palette"))
+        self.setWindowIcon(app_icon())
         self.resize(1280, 820)
         self.setMinimumSize(1024, 700)
         self._restore_geometry()
@@ -142,7 +143,10 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _url_port(url):
         try:
-            return int(str(url).rstrip("/").rsplit(":", 1)[-1])
+            parsed = urlparse(str(url))
+            if parsed.port:
+                return int(parsed.port)
+            return 443 if parsed.scheme == "https" else 8188
         except ValueError:
             return 8188
 
@@ -154,10 +158,8 @@ class MainWindow(QMainWindow):
 
     def _build_tabs(self):
         workflows = self._workflows_dir()
-        self.adult_button = QPushButton(self)
-        self.adult_button.setCheckable(True)
-        self.adult_button.setChecked(bool(self.settings.get("adult_mode", False)))
-        adult_getter = lambda: self.adult_button.isChecked()
+        self._adult_enabled = bool(self.settings.get("adult_mode", False))
+        adult_getter = lambda: self.adult_button.isChecked() if getattr(self, "adult_button", None) is not None else self._adult_enabled
         self.txt2img_tab = Txt2ImgTab(
             lambda: self.client, workflows, self.settings, adult_getter
         )
@@ -498,6 +500,10 @@ class MainWindow(QMainWindow):
         self._set_connected(connected)
         if connected and not was_connected:
             self.video_tab.reload_models()
+            if self.txt2img_tab.model_combo.count() == 0:
+                self.txt2img_tab.reload_models()
+            if self.img2img_tab.model_combo.count() == 0:
+                self.img2img_tab.reload_models()
         if connected and not was_connected and self._comfy_start_pending:
             self._comfy_start_pending = False
             self._on_message("ComfyUI 已啟動")
@@ -531,16 +537,14 @@ class MainWindow(QMainWindow):
             header.set_connected(connected)
 
     def _update_power_button(self):
+        busy = bool(getattr(self, "_comfy_busy", False))
         for header in getattr(self, "_headers", []):
             header.set_connected(self.connected)
+            header.power_button.setEnabled(not busy)
         if getattr(self, "tray_power_action", None) is not None:
             self.tray_power_action.setText(
                 "關閉 ComfyUI" if self.connected else "啟動 ComfyUI"
             )
-        busy = bool(getattr(self, "_comfy_busy", False))
-        if getattr(self, "power_button", None) is not None:
-            self.power_button.setEnabled(not busy)
-        if getattr(self, "tray_power_action", None) is not None:
             self.tray_power_action.setEnabled(not busy)
 
     def _set_comfy_busy(self, busy):
@@ -642,6 +646,16 @@ class MainWindow(QMainWindow):
         from ui.theme import apply_theme
 
         apply_theme(self.app, key)
+        self.nav.refresh_icons(key)
+        for header in getattr(self, "_headers", []):
+            header.refresh_icons(key)
+        for card in self.findChildren(CollapsibleCard):
+            card.refresh_icons(key)
+        for pane in self.findChildren(PreviewPane):
+            pane.refresh_icons(key)
+        for tab in (self.txt2img_tab, self.img2img_tab):
+            if hasattr(tab, "refresh_icons"):
+                tab.refresh_icons(key)
 
     def _url_changed(self, url):
         self.client = self._make_client()

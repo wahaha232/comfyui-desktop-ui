@@ -166,6 +166,7 @@ class VideoTab(QWidget):
 
         worker = FunctionWorker(task, self)
         worker.result.connect(self._models_loaded)
+        worker.error.connect(lambda text: self.message.emit(f"讀取影片模型失敗：{text}"))
         worker.finished.connect(worker.deleteLater)
         worker.start()
 
@@ -285,7 +286,11 @@ class VideoTab(QWidget):
         sizes = [(width, height) for _text, width, height in SIZES]
         saved = (state.get("width"), state.get("height"))
         self.size_combo.setCurrentIndex(sizes.index(saved) if saved in sizes else 0)
-        self.seconds_slider.set_value((int(state.get("length") or 73) - 1) // FPS)
+        try:
+            length = int(state.get("length") or 73)
+        except (TypeError, ValueError):
+            length = 73
+        self.seconds_slider.set_value(max(1, (length - 1) // FPS))
         self.steps_slider.set_value(state.get("steps") or 20)
         self.cfg_slider.set_value(state.get("cfg") or 5)
         self.seed_spin.setValue(int(state.get("seed", -1)))

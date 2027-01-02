@@ -1,7 +1,6 @@
-﻿import time
+import time
 from pathlib import Path
 
-import qtawesome as qta
 from PySide6.QtCore import QPointF, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
@@ -32,6 +31,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from ui.icons import icon as ui_icon
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 VIDEO_SUFFIXES = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
@@ -759,12 +760,14 @@ class CollapsibleCard(QWidget):
         self._title = title
         self._expanded = bool(expanded)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 4, 6, 6)
-        layout.setSpacing(4)
+        layout.setContentsMargins(10, 8, 10, 10)
+        layout.setSpacing(6)
         self.header = QToolButton()
+        self.header.setObjectName("CardHeader")
         self.header.setCheckable(True)
         self.header.setChecked(self._expanded)
         self.header.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.header.setIconSize(QSize(15, 15))
         self.header.setText(title)
         self.header.setCursor(Qt.PointingHandCursor)
         self.header.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -772,20 +775,10 @@ class CollapsibleCard(QWidget):
         self.content = QWidget()
         self.content_layout = QVBoxLayout(self.content)
         self.content_layout.setContentsMargins(0, 2, 0, 0)
-        self.content_layout.setSpacing(6)
+        self.content_layout.setSpacing(8)
         layout.addWidget(self.content)
         self.header.clicked.connect(self._on_clicked)
         self._apply_state()
-        self.header.setStyleSheet(
-            "QToolButton { background: transparent; border: none; text-align: left;"
-            " padding: 2px 0; font-weight: bold; }"
-            "QToolButton:checked { background: transparent; }"
-            "QToolButton:hover { background-color: rgba(128,128,128,0.10);"
-            " border-radius: 4px; }"
-        )
-        self.setStyleSheet(
-            "CollapsibleCard { background-color: rgba(128,128,128,0.10); border-radius: 8px; }"
-        )
         self.setAttribute(Qt.WA_StyledBackground, True)
 
     def _on_clicked(self, checked):
@@ -795,8 +788,12 @@ class CollapsibleCard(QWidget):
 
     def _apply_state(self):
         self.content.setVisible(self._expanded)
-        icon = "mdi6.chevron-down" if self._expanded else "mdi6.chevron-right"
-        self.header.setIcon(qta.icon(icon))
+        icon_name = "chevron_down" if self._expanded else "chevron_right"
+        self.header.setIcon(ui_icon(icon_name))
+
+    def refresh_icons(self, theme=None):
+        icon_name = "chevron_down" if self._expanded else "chevron_right"
+        self.header.setIcon(ui_icon(icon_name, theme=theme))
 
     def is_expanded(self):
         return self._expanded
@@ -819,28 +816,34 @@ class PreviewPane(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(preview)
         self._buttons = []
-        for icon, tooltip, signal in (
-            ("mdi6.folder-open", "開啟資料夾", self.open_folder),
-            ("mdi6.magnify-plus-outline", "原尺寸檢視", self.zoom),
-            ("mdi6.dots-horizontal", "更多", self.more),
+        self._icon_names = []
+        for icon_name, tooltip, signal in (
+            ("folder", "開啟資料夾", self.open_folder),
+            ("zoom", "原尺寸檢視", self.zoom),
+            ("more", "更多", self.more),
         ):
             button = QToolButton(self)
-            button.setIcon(qta.icon(icon))
+            button.setIcon(ui_icon(icon_name))
+            button.setIconSize(QSize(16, 16))
             button.setToolTip(tooltip)
-            button.setFixedSize(28, 28)
+            button.setFixedSize(30, 30)
             button.setCursor(Qt.PointingHandCursor)
             button.clicked.connect(signal)
             self._buttons.append(button)
+            self._icon_names.append(icon_name)
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet("PreviewPane { background-color: #15181c; border-radius: 10px; }")
+
+    def refresh_icons(self, theme=None):
+        for button, icon_name in zip(self._buttons, self._icon_names):
+            button.setIcon(ui_icon(icon_name, theme=theme))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        x = self.width() - 10
+        x = self.width() - 12
         for button in self._buttons:
             x -= button.width()
-            button.move(x, 10)
-            x -= 4
+            button.move(x, 12)
+            x -= 6
             button.raise_()
 
 
